@@ -30,25 +30,6 @@ const VAPID_PUBLIC_JWK = _jwtRequis('VAPID_PUBLIC_JWK');
 const VAPID_PRIVATE_JWK = _jwtRequis('VAPID_PRIVATE_JWK');
 const CONTACT_EMAIL = Deno.env.get('VAPID_CONTACT_EMAIL') || 'mailto:contact@example.com';
 
-// Secret partagé avec la tâche pg_cron (en-tête x-cron-secret). La clé
-// publique de l'appli ne suffit pas à appeler cette fonction : des appels
-// en rafale consommeraient le quota.
-const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? '';
-if (!CRON_SECRET) {
-  console.error('[push] secret CRON_SECRET absent — tous les appels seront refusés.');
-}
-
-// Comparaison à durée constante (sur des empreintes de même longueur).
-async function _secretValide(recu: string) {
-  if (!CRON_SECRET || !recu) return false;
-  const enc = new TextEncoder();
-  const [a, b] = await Promise.all([recu, CRON_SECRET]
-    .map(async (s) => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)))));
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
-}
-
 // L'adresse d'un abonnement est écrite par l'utilisateur : on n'appelle que
 // les services push des navigateurs, et jamais plus de 5 s.
 const HOTES_PUSH = [
@@ -161,10 +142,20 @@ async function sendDue(admin: ReturnType<typeof createClient>, appServer: webpus
 }
 
 Deno.serve(async (req) => {
-  if (!await _secretValide(req.headers.get('x-cron-secret') ?? '')) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
-  }
+  // Réservée à la tâche pg_cron, qui envoie un secret gardé dans Vault. La clé
+  // publique de l'appli ne suffit pas : des appels en rafale consommeraient
+  // le quota.
+  const refus = (status: number, error: string) =>
+    new Response(JSON.stringify({ error }), { status, headers: { 'Content-Type': 'application/json' } });
+  const recu = req.headers.get('x-cron-secret');
+  if (!recu) return refus(401, 'Unauthorized');
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+  const { data: valide, error } = await admin.rpc('secret_cron_valide', { recu });
+  if (error) {
+    console.error('[push] vérification du secret impossible', error.message);
+    return refus(503, 'Unavailable');
+  }
+  if (valide !== true) return refus(401, 'Unauthorized');
 
   // Les JWK doivent d'abord être importés en CryptoKey : ApplicationServer
   // attend une paire de clés WebCrypto, pas les objets JSON bruts. Les
