@@ -221,8 +221,9 @@ create index if not exists idx_push_pending_due on push_pending(deliver_at) wher
 -- pg_cron ne descend pas sous la minute ; la fonction send-due-notifications
 -- boucle elle-même toutes les ~1s pendant ~55s pour une précision correcte.
 -- La clé publique passe la vérification JWT de la passerelle ; la fonction
--- exige en plus le secret « cron_secret » (Vault), à créer AVANT d'exécuter
--- ce bloc : voir supabase/migrations/20261228_push_secret_cron.sql.
+-- exige en plus le secret « cron_secret », gardé dans Vault. Il est créé, avec
+-- sa fonction de contrôle, par supabase/migrations/20261228_push_secret_cron.sql :
+-- à exécuter aussi sur une base neuve.
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
