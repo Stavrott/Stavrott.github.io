@@ -500,9 +500,10 @@ function _onLoggedIn(user) {
 
 // Nouvelle version de l'appli installée : on recharge pour l'utiliser,
 // mais jamais en pleine séance ni sur une fenêtre ouverte (récap de fin,
-// saisie en cours) — on attend que l'utilisateur ait fini.
+// saisie en cours) ni pendant le choix d'un nouveau mot de passe (le lien
+// reçu ne sert qu'une fois) — on attend que l'utilisateur ait fini.
 function _reloadWhenIdle() {
-  const idle = () => !hasActiveSeance()
+  const idle = () => !hasActiveSeance() && !_recovering
     && document.getElementById('modal-overlay')?.classList.contains('hidden') !== false;
   if (idle()) { window.location.reload(); return; }
   const id = setInterval(() => {

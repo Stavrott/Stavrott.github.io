@@ -1,7 +1,7 @@
 import { currentUser, getUserPrenom } from '../js/auth.js';
 import { supabase }  from '../js/supabase.js';
 import { navigate }  from '../js/router.js';
-import { showToast, todayStr, confirmDialog, escapeHtml } from '../js/utils.js';
+import { showToast, todayStr, confirmDialog, escapeHtml, lsGet, lsSet } from '../js/utils.js';
 
 const OBJECTIFS = [
   { value: 'hypertrophie', label: 'Prise de masse',    desc: 'Développer la masse musculaire' },
@@ -54,15 +54,22 @@ function labelOf(list, value) {
 
 // ── Export pour le drawer ──────────────────────────────────────────────
 
+// Dernier poids lu sur cet appareil, pour estimer les calories sans réseau.
+const _poidsKey = () => `forme_poids_${currentUser?.id ?? 'anon'}`;
+export const getPoidsConnu = () => lsGet(_poidsKey());
+
 export async function getPoidsActuel() {
   try {
-    const [{ data: hist }, { data: profil }] = await Promise.all([
+    const [{ data: hist, error: e1 }, { data: profil, error: e2 }] = await Promise.all([
       supabase.from('historique_poids').select('poids_kg').eq('user_id', currentUser.id)
         .order('date', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('profils').select('poids_kg').eq('user_id', currentUser.id).maybeSingle(),
     ]);
-    return hist?.poids_kg ?? profil?.poids_kg ?? null;
-  } catch { return null; }
+    if (e1 || e2) return getPoidsConnu();
+    const poids = hist?.poids_kg ?? profil?.poids_kg ?? null;
+    lsSet(_poidsKey(), poids);
+    return poids;
+  } catch { return getPoidsConnu(); }
 }
 
 // Données nécessaires au calcul IMC / métabolisme (page Nutrition).

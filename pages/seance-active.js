@@ -1,7 +1,7 @@
 import { currentUser }               from '../js/auth.js';
 import { supabase }                   from '../js/supabase.js';
 import { showToast, formatTime, openModal, closeModal, confirmDialog, localDateStr, calc1RM } from '../js/utils.js';
-import { enqueueInsert, enqueueUpdate, enqueueDelete, cancelQueued, patchQueuedInsert, pendingCount, newRowId, enqueueTask, registerTask } from '../js/sync-queue.js';
+import { enqueueInsert, enqueueUpdate, enqueueDelete, cancelQueued, patchQueuedInsert, pendingCount, newRowId, enqueueTask, registerTask, flushQueue } from '../js/sync-queue.js';
 import { startRestTimer, hideTimer }  from '../components/timer.js';
 import { APP_CONFIG }                 from '../js/config.js';
 import { metricFields, parseFieldValue, fieldByKey, FIELD_DB_COLUMN, DEFAULT_METRIC_TYPE, formatFieldValue, formatFieldDisplay, fieldInputAttrs, isDureeField, formatDuree } from '../js/metrics.js';
@@ -9,7 +9,7 @@ import { SET_TYPES, DEFAULT_SET_TYPE, setTypeOf, isWorkingSet, setTypeLabel, set
 import { estimateCaloriesSeance, musclesTravailles, sportMinutes } from '../js/calories.js';
 import { muscleShares, muscleWeights, muscleBarsHTML, formatKg } from '../js/pulse-ui.js';
 import { bodyMapHTML, highlightMuscles, groupsFromMuscleNames } from '../js/body-map.js';
-import { getPoidsActuel } from './profil.js';
+import { getPoidsActuel, getPoidsConnu } from './profil.js';
 import { navigate } from '../js/router.js';
 import { fetchExerciseImage } from '../js/exercisedb.js';
 
@@ -280,6 +280,14 @@ export const MAX_OVERHEAD_MIN = 30;
 // Durée réelle de la séance, bornée par l'intervalle des séries en DB.
 // Le chrono seul produisait des durées (et donc des calories, linéaires en
 // durée) délirantes dès qu'une séance était reprise après une coupure.
+// Sans réseau, une lecture est retentée plusieurs secondes avant d'échouer :
+// au-delà de ce délai, on se passe de la réponse.
+const _LECTURE_MAX_MS = 2500;
+const _avantDelai = (promesse, secours) => Promise.race([
+  promesse,
+  new Promise(r => setTimeout(() => r(secours), _LECTURE_MAX_MS)),
+]);
+
 async function _realDurationMinutes() {
   const chrono = _elapsedMinutes();
   try {
@@ -2014,12 +2022,16 @@ async function _confirmFinish() {
 
   // Un match saisi après coup dure ce qui a été saisi, pas le temps passé
   // dans l'appli.
-  const duree = Math.max(await _realDurationMinutes(), Math.round(sportMinutes(_state.exercices)));
+  const [dureeReelle, poidsKg] = await Promise.all([
+    _avantDelai(_realDurationMinutes(), _elapsedMinutes()),
+    _avantDelai(getPoidsActuel(), getPoidsConnu()),
+  ]);
+  if (!_state) return;
+  const duree = Math.max(dureeReelle, Math.round(sportMinutes(_state.exercices)));
 
   const doneNoms = new Set(_state.exercices.filter(e => e.sets.some(s => s.done)).map(e => e.nom));
   const missingFromRoutine = (_state.routineExerciceNoms ?? []).filter(nom => !doneNoms.has(nom));
 
-  const poidsKg  = await getPoidsActuel();
   const calories = estimateCaloriesSeance(_state.exercices, duree, poidsKg);
   const muscles  = musclesTravailles(_state.exercices);
 
@@ -2116,6 +2128,8 @@ async function _doFinish(duree, calories, muscles) {
   };
   const records = _recordsDuJour();
   if (records.length) changes.records = records;
+  // Mis en file avant toute attente : rien ne se perd si l'appli est fermée.
+  _queueProgrammeProgress();
   let error = null;
   try { ({ error } = await supabase.from('seances').update(changes).eq('id', _state.seance.id)); } catch (e) { error = e; }
   if (error) {
@@ -2126,8 +2140,8 @@ async function _doFinish(duree, calories, muscles) {
     showToast(`Séance terminée — ${duree} min`, 'success', 4000);
   }
   await _syncRoutineProgress();
-  await _syncProgrammeProgress();
   _reset();
+  flushQueue();
 }
 
 // Met à jour les séries planifiées de la routine d'origine avec ce qui a
@@ -2164,8 +2178,8 @@ async function _syncRoutineProgress() {
 // Même chose pour une séance lancée depuis un programme : la séance du
 // programme garde les charges réellement faites. Ce qui a été fait est figé
 // ici, puis reporté dans le programme tel qu'il est au moment de l'envoi :
-// hors ligne, la tâche part dans la file et passera plus tard.
-async function _syncProgrammeProgress() {
+// la tâche passe toujours par la file, avec ou sans réseau.
+function _queueProgrammeProgress() {
   const ref = _state?.programmeRef;
   if (!ref?.id || ref.day == null || ref.coach) return;
   const payload = {
@@ -2181,9 +2195,7 @@ async function _syncProgrammeProgress() {
       }),
     })),
   };
-  let error = null;
-  try { error = await _applyProgrammeProgress(payload); } catch (e) { error = e; }
-  if (error) enqueueTask('programme-progress', payload);
+  enqueueTask('programme-progress', payload);
 }
 
 async function _applyProgrammeProgress({ programmeId, day, nom, exercices: faits }) {
