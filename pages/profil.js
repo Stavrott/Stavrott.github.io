@@ -1,7 +1,7 @@
 import { currentUser, getUserPrenom } from '../js/auth.js';
 import { supabase }  from '../js/supabase.js';
 import { navigate }  from '../js/router.js';
-import { showToast, todayStr, confirmDialog } from '../js/utils.js';
+import { showToast, todayStr, confirmDialog, escapeHtml } from '../js/utils.js';
 
 const OBJECTIFS = [
   { value: 'hypertrophie', label: 'Prise de masse',    desc: 'Développer la masse musculaire' },
@@ -152,10 +152,10 @@ function _render(section, profil, histPoids) {
     <div style="display:flex;flex-direction:column;align-items:center;gap:var(--space-3);margin-bottom:var(--space-6)">
       <div style="width:72px;height:72px;border-radius:var(--radius-full);background:transparent;border:1.5px solid var(--color-primary);
         display:flex;align-items:center;justify-content:center;color:var(--color-primary);font-weight:900;
-        font-size:2rem">${initial}</div>
+        font-size:2rem">${escapeHtml(initial)}</div>
       <div style="text-align:center">
-        <h2 style="font-weight:900;font-size:var(--font-size-xl)">${prenom}</h2>
-        <p style="color:var(--text-muted);font-size:var(--font-size-sm)">${currentUser.email}</p>
+        <h2 style="font-weight:900;font-size:var(--font-size-xl)">${escapeHtml(prenom)}</h2>
+        <p style="color:var(--text-muted);font-size:var(--font-size-sm)">${escapeHtml(currentUser.email)}</p>
       </div>
     </div>
 

@@ -483,19 +483,19 @@ const _THUMB_FALLBACK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
 function _exoItem(e, i, list, showDelete = false) {
   return `
     <div class="list-item clickable" data-exo-idx="${i}" style="align-items:center">
-      <div class="exo-thumb" data-img-nom="${e.nom}"
+      <div class="exo-thumb" data-img-nom="${_esc(e.nom)}"
         style="width:58px;height:58px;min-width:58px;border-radius:10px;overflow:hidden;
           background:var(--surface-3);display:flex;align-items:center;justify-content:center">
         ${_THUMB_FALLBACK}
       </div>
       <div class="item-body">
         <div style="display:flex;align-items:center;gap:var(--space-2)">
-          <p class="item-title">${e.nom}</p>
+          <p class="item-title">${_esc(e.nom)}</p>
           ${e.custom ? `<span class="badge badge-primary" style="font-size:10px;padding:1px 6px">Custom</span>` : ''}
         </div>
-        <p class="item-subtitle">${e.groupe} • ${e.materiel}</p>
+        <p class="item-subtitle">${_esc(e.groupe)} • ${_esc(e.materiel)}</p>
         <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:var(--space-2)">
-          ${(e.muscles ?? []).slice(0, 3).map(m => `<span class="muscle-tag">${m}</span>`).join('')}
+          ${(e.muscles ?? []).slice(0, 3).map(m => `<span class="muscle-tag">${_esc(m)}</span>`).join('')}
         </div>
       </div>
       ${showDelete
@@ -511,7 +511,7 @@ function _exoItem(e, i, list, showDelete = false) {
                </svg>
              </button>
            </div>`
-        : `<span class="badge badge-muted" style="flex-shrink:0">${e.niveau ?? ''}</span>`
+        : `<span class="badge badge-muted" style="flex-shrink:0">${_esc(e.niveau)}</span>`
       }
     </div>`;
 }
@@ -716,7 +716,7 @@ async function _loadGif(exo) {
   const imgStyle = 'width:100%;max-height:260px;object-fit:contain;display:block;border-radius:8px;transition:opacity .6s ease-in-out';
 
   if (urls.length === 1) {
-    wrap.innerHTML = `<img src="${urls[0]}" alt="${exo.nom}"
+    wrap.innerHTML = `<img src="${_esc(urls[0])}" alt="${_esc(exo.nom)}"
       onload="this.style.opacity='1'" style="${imgStyle};opacity:0">`;
     return;
   }
@@ -724,9 +724,9 @@ async function _loadGif(exo) {
   // Diaporama crossfade entre les 2 positions (avant / après)
   wrap.innerHTML = `
     <div style="position:relative;width:100%;height:260px;border-radius:8px;overflow:hidden;background:var(--surface-3)">
-      <img id="exo-slide-0" src="${urls[0]}" alt="${exo.nom}"
+      <img id="exo-slide-0" src="${_esc(urls[0])}" alt="${_esc(exo.nom)}"
         style="${imgStyle};position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:1">
-      <img id="exo-slide-1" src="${urls[1]}" alt="${exo.nom}"
+      <img id="exo-slide-1" src="${_esc(urls[1])}" alt="${_esc(exo.nom)}"
         style="${imgStyle};position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0">
       <span style="position:absolute;bottom:6px;right:8px;font-size:10px;font-weight:700;
         color:rgba(255,255,255,.8);background:rgba(0,0,0,.45);padding:2px 7px;border-radius:4px;
@@ -773,7 +773,7 @@ function _muscleTagPickerHTML(preselected = []) {
         <div>
           <p style="font-size:var(--font-size-xs);font-weight:700;color:var(--text-muted);margin-bottom:var(--space-2)">${cat}</p>
           <div style="display:flex;flex-wrap:wrap;gap:6px">
-            ${muscles.map(m => `<div class="chip ${_selectedMuscles.has(m) ? 'active' : ''}" data-muscle="${_esc(m)}">${m}</div>`).join('')}
+            ${muscles.map(m => `<div class="chip ${_selectedMuscles.has(m) ? 'active' : ''}" data-muscle="${_esc(m)}">${_esc(m)}</div>`).join('')}
           </div>
         </div>`).join('')}
     </div>`;

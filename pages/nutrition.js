@@ -1,7 +1,7 @@
 // Page Nutrition — calories, macros, micro-nutriments
 import { currentUser }  from '../js/auth.js';
 import { supabase }     from '../js/supabase.js';
-import { showToast, todayStr, formatDate, openModal, confirmDialog } from '../js/utils.js';
+import { showToast, todayStr, formatDate, openModal, confirmDialog, escapeHtml } from '../js/utils.js';
 import { calcIMC, imcCategorie, calcMetabolismeBase, calcDepenseTotale, calcCaloriesRecommandees, calcMacrosRecommandees } from '../js/calories.js';
 import { navigate } from '../js/router.js';
 
@@ -167,13 +167,13 @@ function renderRepasItem(r) {
         </svg>
       </div>
       <div class="item-body">
-        <p class="item-title">${r.nom || 'Repas'}</p>
+        <p class="item-title">${escapeHtml(r.nom || 'Repas')}</p>
         <p class="item-subtitle">P: ${r.proteines || 0}g • G: ${r.glucides || 0}g • L: ${r.lipides || 0}g</p>
       </div>
       <div class="item-meta">
         <p class="item-meta-primary">${r.calories || 0} kcal</p>
       </div>
-      <button class="icon-btn" data-del-repas="${r.id}" data-del-nom="${r.nom || 'Repas'}"
+      <button class="icon-btn" data-del-repas="${r.id}" data-del-nom="${escapeHtml(r.nom || 'Repas')}"
         aria-label="Supprimer" style="color:var(--color-error);flex-shrink:0">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>

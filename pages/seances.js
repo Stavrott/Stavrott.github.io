@@ -289,14 +289,14 @@ async function _loadList(section, filter) {
 
 function _seanceItem(s) {
   return `
-    <div class="list-item clickable" data-seance-id="${s.id}" data-seance-nom="${s.nom}">
+    <div class="list-item clickable" data-seance-id="${s.id}" data-seance-nom="${escapeHtml(s.nom)}">
       <div class="item-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 16 9"/>
         </svg>
       </div>
       <div class="item-body">
-        <p class="item-title">${s.nom}</p>
+        <p class="item-title">${escapeHtml(s.nom)}</p>
         <p class="item-subtitle">${formatDate(s.date, { weekday: 'long', year: true })}</p>
       </div>
       <div class="item-meta">
@@ -304,7 +304,7 @@ function _seanceItem(s) {
           ? `<p class="item-meta-primary">${formatDuration(s.duree_minutes)}</p>`
           : `<p class="item-meta-secondary">—</p>`}
       </div>
-      <button class="icon-btn" data-del-seance="${s.id}" data-del-nom="${s.nom}"
+      <button class="icon-btn" data-del-seance="${s.id}" data-del-nom="${escapeHtml(s.nom)}"
         aria-label="Supprimer" style="color:var(--color-error);flex-shrink:0">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>
@@ -461,9 +461,9 @@ function _openDaySessionsPicker(dateStr, sessions, section) {
     title: dateLabel,
     body: `<div style="display:flex;flex-direction:column;gap:var(--space-2)">
       ${sessions.map(s => `
-        <button class="list-item clickable" data-pick-id="${s.id}" data-pick-nom="${s.nom}" style="width:100%;text-align:left">
+        <button class="list-item clickable" data-pick-id="${s.id}" data-pick-nom="${escapeHtml(s.nom)}" style="width:100%;text-align:left">
           <div class="item-body">
-            <p class="item-title">${s.nom}</p>
+            <p class="item-title">${escapeHtml(s.nom)}</p>
             ${s.duree_minutes ? `<p class="item-subtitle">${formatDuration(s.duree_minutes)}</p>` : ''}
           </div>
           <span class="item-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg></span>

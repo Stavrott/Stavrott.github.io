@@ -401,7 +401,7 @@ function _loadCardImages() {
     const nom = el.dataset.imgNom;
     fetchExerciseImage(nom).then(url => {
       if (!el.isConnected || !url) return;
-      el.innerHTML = `<img src="${url}" alt="" style="width:100%;height:100%;object-fit:cover;display:block" onerror="this.style.display='none'">`;
+      el.innerHTML = `<img src="${_esc(url)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block" onerror="this.style.display='none'">`;
     });
   });
 }
@@ -1908,10 +1908,10 @@ export async function openExercicePicker(replaceEi = null) {
     list.innerHTML = filtered.length === 0
       ? `<p class="picker-empty">Aucun exercice trouvé</p>`
       : filtered.map(e => `
-          <button class="picker-exo-btn" data-nom="${e.nom}">
+          <button class="picker-exo-btn" data-nom="${_esc(e.nom)}">
             <div class="item-body">
-              <p class="item-title">${e.nom}</p>
-              <p class="item-subtitle">${e.groupe} • ${e.materiel}</p>
+              <p class="item-title">${_esc(e.nom)}</p>
+              <p class="item-subtitle">${_esc(e.groupe)} • ${_esc(e.materiel)}</p>
             </div>
             <span class="item-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg></span>
           </button>`).join('');
@@ -1940,7 +1940,7 @@ export async function openExercicePicker(replaceEi = null) {
           <input class="search-input" id="picker-search" placeholder="Rechercher un exercice…" type="search" autocomplete="off">
         </div>
         <div class="filter-chips" id="picker-chips" style="margin-bottom:0">
-          ${GROUPES.map((g, i) => `<div class="chip ${i === 0 ? 'active' : ''}" data-groupe="${g}">${g}</div>`).join('')}
+          ${GROUPES.map((g, i) => `<div class="chip ${i === 0 ? 'active' : ''}" data-groupe="${_esc(g)}">${_esc(g)}</div>`).join('')}
         </div>
         <div id="picker-list" class="picker-list"></div>
         <div id="picker-custom-wrap"></div>
