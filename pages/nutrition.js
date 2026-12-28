@@ -1,40 +1,33 @@
 // Page Nutrition — calories, macros, micro-nutriments
 import { currentUser }  from '../js/auth.js';
 import { supabase }     from '../js/supabase.js';
-import { showToast, todayStr, formatDate, openModal, confirmDialog, escapeHtml } from '../js/utils.js';
+import { showToast, todayStr, openModal, closeModal, confirmDialog, escapeHtml } from '../js/utils.js';
 import { calcIMC, imcCategorie, calcMetabolismeBase, calcDepenseTotale, calcCaloriesRecommandees, calcMacrosRecommandees } from '../js/calories.js';
 import { navigate } from '../js/router.js';
+import { corpsRempliHTML } from '../js/body-map.js';
+import { localKey, addDays } from '../js/pulse-ui.js';
 
 export async function loadNutrition(section) {
   section.innerHTML = `
     <div class="tabs" id="nutri-tabs">
-      <button class="tab active" data-tab="journal">Journal</button>
+      <button class="tab active" data-tab="journal">Ma journée</button>
       <button class="tab" data-tab="objectifs">Objectifs</button>
     </div>
     <div id="nutri-content">
       ${skeletonNutri()}
     </div>
-    <button class="fab" id="btn-add-repas" aria-label="Ajouter un repas">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="width:24px;height:24px"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-    </button>`;
-
-  await renderJournal(section, todayStr());
+`;
+  _jour = todayStr();
+  await renderJournal(section, _jour);
 
   section.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       section.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
       tab.classList.add('active');
-      const isJournal = tab.dataset.tab === 'journal';
-      // Le "+" sert à logger un repas : ça n'a pas de sens sur l'onglet
-      // Objectifs, qui ne liste pas de repas.
-      const fab = section.querySelector('#btn-add-repas');
-      if (fab) fab.classList.toggle('hidden', !isJournal);
-      if (isJournal) renderJournal(section, todayStr());
+      if (tab.dataset.tab === 'journal') renderJournal(section, _jour);
       else renderObjectifs(section);
     });
   });
-
-  section.querySelector('#btn-add-repas')?.addEventListener('click', () => openAddRepasModal(section));
 }
 
 function skeletonNutri() {
@@ -44,155 +37,244 @@ function skeletonNutri() {
     <div class="skeleton skeleton-card"></div>`;
 }
 
+// ── Ma journée ─────────────────────────────────────────────────────────
+// Chaque prise (repas, collation, café…) remplit une tranche du corps, des
+// pieds à la tête, avec son assiette en face. Autant de prises qu'on veut.
+
+let _jour = todayStr();
+let _demande = 0; // un changement de jour rapide ne doit pas être écrasé par la réponse du précédent
+let _heureAbsente = false; // vrai si la colonne `heure` n'existe pas encore en base
+
+const _n = v => Math.round(Number(v) || 0);
+const _heureDe = r => r.heure ? String(r.heure).slice(0, 5)
+  : new Date(r.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+function _teinte(i, total) {
+  const force = total < 2 ? 70 : Math.round(38 + (62 * i) / (total - 1));
+  return `color-mix(in srgb, var(--color-primary) ${force}%, var(--background))`;
+}
+
+function _assietteHTML(r) {
+  const parts = [['p', _n(r.proteines) * 4], ['g', _n(r.glucides) * 4], ['l', _n(r.lipides) * 9]];
+  const total = parts.reduce((t, [, v]) => t + v, 0);
+  let a = -Math.PI / 2, s = '';
+  const pt = x => `${(50 + 36 * Math.cos(x)).toFixed(1)} ${(50 + 36 * Math.sin(x)).toFixed(1)}`;
+  for (const [k, v] of parts) {
+    if (!v) continue;
+    if (v === total) { s += `<circle cx="50" cy="50" r="36" class="macro-${k}"/>`; break; }
+    const b = a + (v / total) * 2 * Math.PI;
+    s += `<path d="M50 50L${pt(a)}A36 36 0 ${v / total > 0.5 ? 1 : 0} 1 ${pt(b)}z" class="macro-${k}"/>`;
+    a = b;
+  }
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" class="assiette-bord"/>${s}</svg>`;
+}
+
 async function renderJournal(section, date) {
   const content = section.querySelector('#nutri-content');
-  content.innerHTML = skeletonNutri();
+  const demande = ++_demande;
+  if (!content.querySelector('.manger')) content.innerHTML = skeletonNutri();
 
   try {
-    const [{ data: repas }, { data: objectifs }, { data: seancesJour }] = await Promise.all([
+    const { getProfilPhysique } = await import('./profil.js');
+    const [{ data: repas, error }, { data: objectifs }, { data: seancesJour }, physique] = await Promise.all([
       supabase.from('nutrition').select('*').eq('user_id', currentUser.id).eq('date', date).order('created_at'),
       supabase.from('objectifs_nutrition').select('*').eq('user_id', currentUser.id).maybeSingle(),
       supabase.from('seances').select('calories_estimees').eq('user_id', currentUser.id).eq('date', date),
+      getProfilPhysique().catch(() => null),
     ]);
+    if (error) throw error;
+    if (demande !== _demande || !section.querySelector('.tab.active[data-tab="journal"]')) return;
 
     const obj = objectifs || { calories: 2000, proteines: 150, glucides: 200, lipides: 70 };
-    const totaux = (repas ?? []).reduce((acc, r) => {
-      acc.calories  += r.calories  || 0;
-      acc.proteines += r.proteines || 0;
-      acc.glucides  += r.glucides  || 0;
-      acc.lipides   += r.lipides   || 0;
-      return acc;
-    }, { calories: 0, proteines: 0, glucides: 0, lipides: 0 });
+    const prises = (repas ?? []).sort((a, b) => _heureDe(a).localeCompare(_heureDe(b)));
+    const tot = k => prises.reduce((t, r) => t + (Number(r[k]) || 0), 0);
+    const calories = _n(tot('calories')), but = _n(obj.calories) || 2000;
+    const reste = but - calories;
+    // Au-delà de l'objectif, le corps est plein et les tranches se tassent.
+    const echelle = Math.max(but, calories);
+    const estAuj = date === todayStr();
 
-    const caloriesBrulees = (seancesJour ?? []).reduce((s, x) => s + (x.calories_estimees || 0), 0);
-    const bilan = totaux.calories - caloriesBrulees;
+    // Dépense : le corps au repos et les gestes du quotidien (× 1,2), plus
+    // les séances du jour. Sans profil complet, pas de bilan approximatif.
+    const bmr = calcMetabolismeBase(physique?.poids_kg, physique?.taille_cm, physique?.age, physique?.sexe);
+    const seances = (seancesJour ?? []).reduce((t, x) => t + (x.calories_estimees || 0), 0);
+    const depense = bmr ? Math.round(bmr * 1.2) + seances : null;
+    const ecart = depense ? calories - depense : 0;
 
-    const pct = (v, max) => Math.min(Math.round((v / max) * 100), 100);
+    const kcal = n => n.toLocaleString('fr-FR');
+    const titre = !prises.length ? (estAuj ? 'Rien pour l’instant' : 'Rien ce jour-là')
+      : reste > 0 ? `Encore ${kcal(reste)} kcal` : reste === 0 ? 'Le plein est fait' : `${kcal(-reste)} kcal au-dessus`;
 
     content.innerHTML = `
-      <!-- Résumé calories -->
-      <div class="card page-section">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:var(--space-3)">
-          <div>
-            <p style="font-size:var(--font-size-xs);font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em">Calories aujourd'hui</p>
-            <p style="font-size:var(--font-size-3xl);font-weight:800;margin-top:4px;color:var(--color-primary)">${totaux.calories} <span style="font-size:var(--font-size-md);color:var(--text-muted)">/ ${obj.calories} kcal</span></p>
-          </div>
-          <div style="text-align:right">
-            <p style="font-size:var(--font-size-xs);color:var(--text-muted)">Restant</p>
-            <p style="font-size:var(--font-size-xl);font-weight:800">${Math.max(obj.calories - totaux.calories, 0)}</p>
-          </div>
-        </div>
-        <div class="progress-bar">
-          <div class="progress-fill" style="width:${pct(totaux.calories, obj.calories)}%"></div>
+      <div class="jour-nav">
+        <button class="icon-btn" data-jour="-1" aria-label="Jour précédent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
+        <strong>${estAuj ? 'Aujourd’hui' : new Date(`${date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</strong>
+        <button class="icon-btn" data-jour="1" aria-label="Jour suivant" ${estAuj ? 'disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>
+      </div>
+      <div class="manger-tete"><h2>${titre}</h2><p>${kcal(calories)} kcal sur ${kcal(but)}</p></div>
+
+      <div class="manger">
+        ${corpsRempliHTML(prises.map((r, i) => ({ part: (Number(r.calories) || 0) / echelle, couleur: _teinte(i, prises.length) })))}
+        <div class="prises">
+          <button class="prise prise-ajout" data-ajout style="flex:${Math.max(reste, 0)} 0 auto">
+            <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="var(--color-primary)" stroke-width="4" stroke-dasharray="9 7"/><path d="M50 32v36M32 50h36" stroke="var(--color-primary)" stroke-width="6" stroke-linecap="round"/></svg>
+            <span class="prise-corps"><b>Ajouter</b><span>repas, collation, boisson…</span></span>
+          </button>
+          ${prises.map((r, i) => `
+            <button class="prise" data-prise="${r.id}" style="--prise:${_teinte(i, prises.length)};flex:${_n(r.calories)} 0 auto">
+              ${_assietteHTML(r)}
+              <span class="prise-corps"><time>${_heureDe(r)}</time><b>${escapeHtml(r.nom || 'Repas')}</b>
+                <span>${kcal(_n(r.calories))} kcal${_n(r.proteines) ? `, ${_n(r.proteines)} g de protéines` : ''}</span></span>
+            </button>`).reverse().join('')}
         </div>
       </div>
 
-      <!-- Macros -->
-      <div class="macro-grid page-section">
-        <div class="macro-item protein">
-          <p class="macro-value">${totaux.proteines}g</p>
-          <p class="macro-label">Protéines</p>
-          <div class="progress-bar" style="margin-top:var(--space-2)">
-            <div class="progress-fill" style="background:#3b82f6;width:${pct(totaux.proteines, obj.proteines)}%"></div>
-          </div>
-          <p style="font-size:10px;color:var(--text-muted);margin-top:4px">/ ${obj.proteines}g</p>
-        </div>
-        <div class="macro-item carbs">
-          <p class="macro-value">${totaux.glucides}g</p>
-          <p class="macro-label">Glucides</p>
-          <div class="progress-bar" style="margin-top:var(--space-2)">
-            <div class="progress-fill" style="background:#f59e0b;width:${pct(totaux.glucides, obj.glucides)}%"></div>
-          </div>
-          <p style="font-size:10px;color:var(--text-muted);margin-top:4px">/ ${obj.glucides}g</p>
-        </div>
-        <div class="macro-item fat">
-          <p class="macro-value">${totaux.lipides}g</p>
-          <p class="macro-label">Lipides</p>
-          <div class="progress-bar" style="margin-top:var(--space-2)">
-            <div class="progress-fill" style="background:#ef4444;width:${pct(totaux.lipides, obj.lipides)}%"></div>
-          </div>
-          <p style="font-size:10px;color:var(--text-muted);margin-top:4px">/ ${obj.lipides}g</p>
-        </div>
+      <div class="macros-lignes">
+        ${[['p', 'Protéines', 'proteines'], ['g', 'Glucides', 'glucides'], ['l', 'Lipides', 'lipides']].map(([k, l, c]) => `
+          <div><div><span><i style="background:var(--macro-${k})"></i><b>${l}</b></span><span>${_n(tot(c))} g sur ${_n(obj[c])}</span></div>
+          <p><s style="background:var(--macro-${k});width:${Math.min(100, (tot(c) / (Number(obj[c]) || 1)) * 100)}%"></s></p></div>`).join('')}
       </div>
 
-      <!-- Bilan ingérées / brûlées -->
-      <div class="card page-section">
-        <p class="card-title" style="margin-bottom:var(--space-3)">Bilan calorique du jour</p>
-        <div style="display:flex;align-items:center;justify-content:space-around;text-align:center;gap:var(--space-2)">
-          <div>
-            <p style="font-size:var(--font-size-2xl);font-weight:800;color:var(--color-primary)">${totaux.calories}</p>
-            <p style="font-size:var(--font-size-xs);color:var(--text-muted)">Ingérées</p>
-          </div>
-          <span style="font-size:var(--font-size-xl);color:var(--text-muted)">−</span>
-          <div>
-            <p style="font-size:var(--font-size-2xl);font-weight:800;color:var(--color-success)">${caloriesBrulees}</p>
-            <p style="font-size:var(--font-size-xs);color:var(--text-muted)">Brûlées (séances)</p>
-          </div>
-          <span style="font-size:var(--font-size-xl);color:var(--text-muted)">=</span>
-          <div>
-            <p style="font-size:var(--font-size-2xl);font-weight:800;color:${bilan > 0 ? 'var(--color-warning)' : 'var(--color-success)'}">${bilan > 0 ? '+' : ''}${bilan}</p>
-            <p style="font-size:var(--font-size-xs);color:var(--text-muted)">Bilan</p>
-          </div>
-        </div>
-      </div>
+      <p class="manger-bilan">${depense
+        ? `Dépense estimée : <strong>${kcal(depense)} kcal</strong>${seances ? `, dont ${kcal(seances)} à la séance` : ''}. ${!prises.length ? '' : estAuj
+          ? `Pour l’instant, tu as mangé ${kcal(Math.abs(ecart))} kcal ${ecart > 0 ? 'de plus' : 'de moins'}.`
+          : `Tu as mangé ${kcal(Math.abs(ecart))} kcal ${ecart > 0 ? 'de plus' : 'de moins'}.`}`
+        : 'Complète ton <a href="#" data-profil>profil</a> (poids, taille, âge, sexe) pour voir ce que tu dépenses.'}</p>`;
 
-      <!-- Liste des repas -->
-      <div class="page-section">
-        <h3 class="section-title" style="margin-bottom:var(--space-3)">Repas du jour</h3>
-        <div class="item-list" id="repas-list">
-          ${(repas ?? []).length === 0
-            ? `<p style="color:var(--text-muted);font-size:var(--font-size-sm);text-align:center;padding:var(--space-6) 0">Aucun repas enregistré aujourd'hui</p>`
-            : (repas ?? []).map(renderRepasItem).join('')}
-        </div>
-      </div>`;
-
-    content.querySelectorAll('[data-del-repas]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        deleteRepas(section, btn.dataset.delRepas, btn.dataset.delNom);
-      });
-    });
+    content.querySelectorAll('[data-jour]').forEach(b => b.addEventListener('click', () => {
+      _jour = localKey(addDays(new Date(`${date}T12:00:00`), Number(b.dataset.jour)));
+      renderJournal(section, _jour);
+    }));
+    content.querySelector('[data-ajout]').addEventListener('click', () => ouvrirPrise(section, date));
+    content.querySelectorAll('[data-prise]').forEach(b => b.addEventListener('click', () =>
+      ouvrirPrise(section, date, prises.find(r => String(r.id) === b.dataset.prise))));
+    content.querySelector('[data-profil]')?.addEventListener('click', e => { e.preventDefault(); navigate('profil'); });
   } catch {
+    if (demande !== _demande) return;
     content.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-6)">Erreur de chargement</p>`;
   }
 }
 
-function renderRepasItem(r) {
-  return `
-    <div class="list-item">
-      <div class="item-icon accent">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 8h1a4 4 0 010 8h-1"/><path d="M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8z"/>
-          <line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/>
-        </svg>
-      </div>
-      <div class="item-body">
-        <p class="item-title">${escapeHtml(r.nom || 'Repas')}</p>
-        <p class="item-subtitle">P: ${r.proteines || 0}g • G: ${r.glucides || 0}g • L: ${r.lipides || 0}g</p>
-      </div>
-      <div class="item-meta">
-        <p class="item-meta-primary">${r.calories || 0} kcal</p>
-      </div>
-      <button class="icon-btn" data-del-repas="${r.id}" data-del-nom="${escapeHtml(r.nom || 'Repas')}"
-        aria-label="Supprimer" style="color:var(--color-error);flex-shrink:0">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>
-        </svg>
-      </button>
-    </div>`;
+// ── Ajouter ou corriger une prise ──────────────────────────────────────
+
+const _NOMS = ['Petit-déjeuner', 'Déjeuner', 'Collation', 'Dîner', 'Boisson', 'Grignotage'];
+
+// Dernières prises, sans doublon, pour remettre la même en un geste.
+async function _recentes() {
+  try {
+    const { data } = await supabase.from('nutrition').select('nom, calories, proteines, glucides, lipides, created_at')
+      .eq('user_id', currentUser.id).order('created_at', { ascending: false }).limit(60);
+    const vues = new Map();
+    for (const r of data ?? []) {
+      const cle = `${r.nom}|${r.calories}`;
+      if (r.nom && !vues.has(cle)) vues.set(cle, r);
+    }
+    return [...vues.values()].slice(0, 6);
+  } catch { return []; }
 }
 
-async function deleteRepas(section, id, nom) {
-  if (!await confirmDialog(`Supprimer "${nom}" ? Cette action est définitive.`)) return;
-  try {
-    const { error } = await supabase.from('nutrition').delete().eq('id', id);
-    if (error) throw error;
-    showToast('Repas supprimé', 'success');
-    await renderJournal(section, todayStr());
-  } catch {
-    showToast('Erreur lors de la suppression', 'error');
+// La colonne `heure` peut manquer tant que la migration n'est pas passée :
+// la prise est alors enregistrée sans elle plutôt que perdue.
+async function _enregistrerPrise(id, ligne) {
+  const envoyer = l => id
+    ? supabase.from('nutrition').update(l).eq('id', id)
+    : supabase.from('nutrition').insert({ user_id: currentUser.id, ...l });
+  const { heure, ...sansHeure } = ligne;
+  let { error } = await envoyer(_heureAbsente ? sansHeure : ligne);
+  if (error && ['PGRST204', '42703'].includes(error.code)) {
+    _heureAbsente = true;
+    ({ error } = await envoyer(sansHeure));
   }
+  if (error) throw error;
 }
+
+function ouvrirPrise(section, date, prise = null) {
+  const maintenant = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const v = k => prise ? _nombre(prise[k]) : '';
+  const champ = (id, label, k, ph) => `
+    <div class="form-group"><label class="form-label" for="${id}">${label}</label>
+      <input class="form-input" id="${id}" type="number" inputmode="decimal" min="0" step="any" value="${v(k)}" placeholder="${ph}"></div>`;
+
+  openModal({
+    title: prise ? 'Corriger' : 'Ajouter ce que tu as mangé',
+    body: `
+      <div class="prise-form">
+        ${prise ? '' : '<div class="form-group" id="prise-recentes" hidden><p class="form-label">Remettre la même chose</p><div class="choix"></div></div>'}
+        <div class="form-group"><label class="form-label" for="prise-nom">Quoi</label>
+          <input class="form-input" id="prise-nom" type="text" maxlength="80" value="${escapeHtml(prise?.nom ?? '')}" placeholder="Poulet riz, café, barre…">
+          <div class="choix" id="prise-noms">${_NOMS.map(n => `<button type="button" data-nom="${n}">${n}</button>`).join('')}</div></div>
+        <div class="grid-2">
+          <div class="form-group"><label class="form-label" for="prise-heure">Heure</label>
+            <input class="form-input" id="prise-heure" type="time" value="${prise ? _heureDe(prise) : maintenant}"></div>
+          ${champ('prise-cal', 'Calories', 'calories', '500')}
+        </div>
+        <div class="grid-3">
+          ${champ('prise-prot', 'Protéines (g)', 'proteines', '40')}
+          ${champ('prise-gluc', 'Glucides (g)', 'glucides', '60')}
+          ${champ('prise-lip', 'Lipides (g)', 'lipides', '15')}
+        </div>
+        <p class="focus-hint">Calories laissées vides : elles sont calculées avec les protéines, glucides et lipides.</p>
+      </div>`,
+    footer: `
+      ${prise ? '<button class="btn btn-secondary" id="prise-suppr">Supprimer</button>' : ''}
+      <button class="btn btn-primary" id="prise-ok" style="flex:1">${prise ? 'Enregistrer' : 'Ajouter'}</button>`,
+  });
+
+  const el = id => document.getElementById(id);
+  el('prise-noms').addEventListener('click', e => {
+    const b = e.target.closest('[data-nom]');
+    if (b) el('prise-nom').value = b.dataset.nom;
+  });
+
+  if (!prise) _recentes().then(liste => {
+    const bloc = el('prise-recentes');
+    if (!bloc || !liste.length) return;
+    bloc.hidden = false;
+    bloc.querySelector('.choix').innerHTML = liste.map((r, i) =>
+      `<button type="button" data-i="${i}">${escapeHtml(r.nom)}, ${_n(r.calories)} kcal</button>`).join('');
+    bloc.addEventListener('click', e => {
+      const r = liste[e.target.closest('[data-i]')?.dataset.i];
+      if (!r) return;
+      el('prise-nom').value = r.nom;
+      for (const [id, k] of [['prise-cal', 'calories'], ['prise-prot', 'proteines'], ['prise-gluc', 'glucides'], ['prise-lip', 'lipides']]) el(id).value = _nombre(r[k]);
+    });
+  });
+
+  el('prise-ok').addEventListener('click', async () => {
+    const num = id => Math.max(0, parseFloat(el(id).value) || 0);
+    const nom = el('prise-nom').value.trim();
+    const proteines = num('prise-prot'), glucides = num('prise-gluc'), lipides = num('prise-lip');
+    const calories = el('prise-cal').value.trim() === '' ? Math.round(proteines * 4 + glucides * 4 + lipides * 9) : num('prise-cal');
+    if (!nom) { showToast('Dis ce que tu as mangé', 'warning'); return; }
+
+    const btn = el('prise-ok');
+    btn.disabled = true; // pas de doublon sur un double appui
+    try {
+      await _enregistrerPrise(prise?.id, { ...(prise ? {} : { date }), nom, calories, proteines, glucides, lipides, heure: el('prise-heure').value || null });
+      closeModal();
+      showToast(prise ? 'Corrigé' : 'Ajouté', 'success');
+      await renderJournal(section, date);
+    } catch {
+      btn.disabled = false;
+      showToast('Erreur lors de l’enregistrement', 'error');
+    }
+  });
+
+  el('prise-suppr')?.addEventListener('click', async () => {
+    if (!await confirmDialog(`Supprimer « ${prise.nom || 'Repas'} » ?`)) return;
+    try {
+      const { error } = await supabase.from('nutrition').delete().eq('id', prise.id);
+      if (error) throw error;
+      closeModal();
+      showToast('Supprimé', 'success');
+      await renderJournal(section, date);
+    } catch {
+      showToast('Erreur lors de la suppression', 'error');
+    }
+  });
+}
+
+const _nombre = x => x == null ? '' : String(Number(x));
 
 async function renderObjectifs(section) {
   const content = section.querySelector('#nutri-content');
@@ -320,66 +402,4 @@ async function renderObjectifs(section) {
   } catch {
     content.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-6)">Erreur de chargement</p>`;
   }
-}
-
-function openAddRepasModal(section) {
-  openModal({
-    title: 'Ajouter un repas',
-    body: `
-      <div style="display:flex;flex-direction:column;gap:var(--space-4)">
-        <div class="form-group">
-          <label class="form-label">Nom du repas / aliment</label>
-          <input class="form-input" id="repas-nom" placeholder="ex: Poulet riz brocolis" type="text">
-        </div>
-        <div class="grid-2">
-          <div class="form-group">
-            <label class="form-label">Calories (kcal)</label>
-            <input class="form-input" id="repas-cal" type="number" min="0" placeholder="500">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Protéines (g)</label>
-            <input class="form-input" id="repas-prot" type="number" min="0" placeholder="40">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Glucides (g)</label>
-            <input class="form-input" id="repas-gluc" type="number" min="0" placeholder="60">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Lipides (g)</label>
-            <input class="form-input" id="repas-lip" type="number" min="0" placeholder="15">
-          </div>
-        </div>
-      </div>`,
-    footer: `
-      <button class="btn btn-secondary" id="modal-cancel">Annuler</button>
-      <button class="btn btn-primary" id="modal-save" style="flex:1">Enregistrer</button>`,
-  });
-
-  document.getElementById('modal-cancel')?.addEventListener('click', () => {
-    document.getElementById('modal-overlay').classList.add('hidden');
-  });
-
-  document.getElementById('modal-save')?.addEventListener('click', async () => {
-    const nom      = document.getElementById('repas-nom')?.value.trim();
-    const calories = parseFloat(document.getElementById('repas-cal')?.value)  || 0;
-    const proteines= parseFloat(document.getElementById('repas-prot')?.value) || 0;
-    const glucides = parseFloat(document.getElementById('repas-gluc')?.value) || 0;
-    const lipides  = parseFloat(document.getElementById('repas-lip')?.value)  || 0;
-
-    if (!nom) { showToast('Entrez un nom de repas', 'warning'); return; }
-
-    try {
-      const { error } = await supabase.from('nutrition').insert({
-        user_id: currentUser.id,
-        date: todayStr(),
-        nom, calories, proteines, glucides, lipides,
-      });
-      if (error) throw error;
-      document.getElementById('modal-overlay').classList.add('hidden');
-      showToast('Repas ajouté !', 'success');
-      await renderJournal(section, todayStr());
-    } catch {
-      showToast('Erreur lors de l\'enregistrement', 'error');
-    }
-  });
 }

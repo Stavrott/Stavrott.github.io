@@ -63,6 +63,7 @@ create table if not exists nutrition (
   glucides    numeric(6,2) default 0,
   lipides     numeric(6,2) default 0,
   fibres      numeric(6,2) default 0,
+  heure       time,
   notes       text,
   created_at  timestamptz default now()
 );
