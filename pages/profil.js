@@ -567,8 +567,9 @@ function _openPoidsModal(isUpdate, section) {
 async function _deletePoids(date, section) {
   if (!await confirmDialog('Supprimer cette mesure ?')) return;
   try {
-    await supabase.from('historique_poids').delete()
+    const { error } = await supabase.from('historique_poids').delete()
       .eq('user_id', currentUser.id).eq('date', date);
+    if (error) throw error;
     showToast('Mesure supprimée', 'success');
     await _reload(section);
   } catch { showToast('Erreur', 'error'); }

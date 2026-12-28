@@ -369,11 +369,12 @@ function openAddRepasModal(section) {
     if (!nom) { showToast('Entrez un nom de repas', 'warning'); return; }
 
     try {
-      await supabase.from('nutrition').insert({
+      const { error } = await supabase.from('nutrition').insert({
         user_id: currentUser.id,
         date: todayStr(),
         nom, calories, proteines, glucides, lipides,
       });
+      if (error) throw error;
       document.getElementById('modal-overlay').classList.add('hidden');
       showToast('Repas ajouté !', 'success');
       await renderJournal(section, todayStr());

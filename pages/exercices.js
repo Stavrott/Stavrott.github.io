@@ -886,7 +886,8 @@ async function _saveCustom(onCreated, editExo = null) {
 async function _deleteCustom(id) {
   if (!await confirmDialog('Supprimer cet exercice ?')) return;
   try {
-    await supabase.from('exercices_custom').delete().eq('id', id);
+    const { error } = await supabase.from('exercices_custom').delete().eq('id', id);
+    if (error) throw error;
     _customCache = null;
     showToast('Exercice supprimé', 'success');
     _renderMes();

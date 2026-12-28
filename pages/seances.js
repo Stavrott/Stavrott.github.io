@@ -211,17 +211,14 @@ async function _repairAberrantSessions() {
 
     if (!corrections.length) return 0;
 
-    const lignes = corrections.map(({ seance, fixed }) =>
-      `<li style="margin-top:4px">${escapeHtml(seance.nom || 'Séance')} — ${formatDate(seance.date)} :
-       <b>${formatDuration(seance.duree_minutes)}</b> → <b>${formatDuration(fixed.dureeMinutes)}</b></li>`
-    ).join('');
-
+    const pluriel = corrections.length > 1;
     const ok = await confirmDialog(
-      `${corrections.length} séance${corrections.length > 1 ? 's ont' : ' a'} une durée incohérente,
-       probablement à cause d'une coupure de l'appli en cours de séance.
-       Recalculer depuis l'horodatage réel des séries ?
-       <ul style="margin-top:8px;padding-left:18px">${lignes}</ul>`,
-      { title: 'Durées incohérentes', confirmLabel: 'Corriger', cancelLabel: 'Laisser tel quel', danger: false }
+      `${corrections.length} séance${pluriel ? 's ont' : ' a'} une durée incohérente, probablement à cause d'une coupure de l'appli en cours de séance. Recalculer depuis l'horodatage réel des séries ?`,
+      {
+        title: 'Durées incohérentes', confirmLabel: 'Corriger', cancelLabel: 'Laisser tel quel', danger: false,
+        items: corrections.map(({ seance, fixed }) =>
+          `${seance.nom || 'Séance'} — ${formatDate(seance.date)} : ${formatDuration(seance.duree_minutes)} → ${formatDuration(fixed.dureeMinutes)}`),
+      }
     );
     if (!ok) return 0;
 
