@@ -29,6 +29,8 @@
   <link rel="stylesheet" href="css/corps.css">
 </head>
 <body>
+  <!-- Logo : le buste du corps, en couleur d'accent (même dessin que icons/) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="logo-forme" fill="currentColor"><polygon points="42.44 2.85 40 11.83 42.04 19.59 46.12 23.26 49.79 25.30 54.69 22.44 57.55 19.18 59.18 10.20 57.14 2.44 49.79 0"/><polygon points="55.51 23.67 50.61 33.46 50.61 39.18 61.63 40 70.61 44.89 69.38 36.73 63.26 35.10 58.36 30.61"/> <polygon points="28.97 44.89 30.20 37.14 36.32 35.10 41.22 30.20 44.48 24.48 48.97 33.87 48.57 39.18 37.95 39.59"/><polygon points="78.36 53.06 79.59 47.75 79.18 41.22 75.91 37.95 71.02 36.32 72.24 42.85 71.42 47.34"/> <polygon points="28.16 47.34 21.22 53.06 20 47.75 20.40 40.81 24.48 37.14 28.57 37.14 26.93 43.26"/><polygon points="16.73 68.16 17.95 71.42 22.85 66.12 28.97 53.87 27.75 49.38 20.40 55.91"/> <polygon points="71.42 49.38 70.20 54.69 76.32 66.12 81.63 71.83 82.85 68.97 78.77 55.51"/><polygon points="69.38 55.51 69.38 61.63 75.91 72.65 77.55 70.20 75.51 67.34"/> <polygon points="22.44 69.38 29.79 55.51 29.79 60.81 22.85 73.06"/><polygon points="56.32 59.18 57.95 64.08 58.36 77.95 58.36 92.65 56.32 98.36 55.10 104.08 51.42 107.75 51.02 84.48 50.61 67.34 51.02 57.14"/> <polygon points="43.67 58.77 48.57 57.14 48.97 67.34 48.57 84.48 48.16 107.34 44.48 103.67 40.81 91.42 40.81 78.36 41.22 64.48"/><polygon points="68.57 63.26 67.34 57.14 58.77 59.59 60 64.08 60.40 83.26 65.71 78.77 66.53 69.79"/> <polygon points="33.87 78.36 33.06 71.83 31.02 63.26 32.24 57.14 40.81 59.18 39.18 63.26 39.18 83.67"/><polygon points="51.83 41.63 51.02 55.10 57.95 57.95 67.75 55.51 70.61 47.34 62.04 41.63"/> <polygon points="29.79 46.53 31.42 55.51 40.81 57.95 48.16 55.10 47.75 42.04 37.55 42.04"/></g></defs></svg>
 
   <div id="app" class="app">
 
@@ -38,20 +40,7 @@
 
         <div class="auth-logo">
           <div class="auth-logo-icon">
-            <svg class="auth-app-icon" viewBox="0 0 64 64" role="img" aria-label="Forme">
-              <mask id="logo-cut-auth">
-                <rect width="64" height="64" fill="#fff"/>
-                <circle cx="32" cy="32" r="23.5" fill="none" stroke="#000" stroke-width="1.6" opacity="0.5"/>
-                <g transform="rotate(-35 32 32) translate(32 32) scale(0.92) translate(-32 -32)" fill="#000">
-                  <rect x="21" y="30" width="22" height="4" rx="1"/>
-                  <rect x="16" y="23" width="6" height="18" rx="2"/>
-                  <rect x="42" y="23" width="6" height="18" rx="2"/>
-                  <rect x="11.5" y="26.5" width="5" height="11" rx="1.6"/>
-                  <rect x="47.5" y="26.5" width="5" height="11" rx="1.6"/>
-                </g>
-              </mask>
-              <circle cx="32" cy="32" r="28" fill="currentColor" mask="url(#logo-cut-auth)"/>
-            </svg>
+            <svg class="auth-app-icon" viewBox="16 -1 68 68" role="img" aria-label="Forme"><use href="#logo-forme"/></svg>
           </div>
           <h1>FORME</h1>
         </div>
@@ -150,20 +139,7 @@
               <path d="M19 12H5M12 5l-7 7 7 7"/>
             </svg>
           </button>
-          <svg class="header-logo" viewBox="0 0 64 64" aria-hidden="true">
-            <mask id="logo-cut-header">
-              <rect width="64" height="64" fill="#fff"/>
-              <circle cx="32" cy="32" r="23.5" fill="none" stroke="#000" stroke-width="1.6" opacity="0.5"/>
-              <g transform="rotate(-35 32 32) translate(32 32) scale(0.92) translate(-32 -32)" fill="#000">
-                <rect x="21" y="30" width="22" height="4" rx="1"/>
-                <rect x="16" y="23" width="6" height="18" rx="2"/>
-                <rect x="42" y="23" width="6" height="18" rx="2"/>
-                <rect x="11.5" y="26.5" width="5" height="11" rx="1.6"/>
-                <rect x="47.5" y="26.5" width="5" height="11" rx="1.6"/>
-              </g>
-            </mask>
-            <circle cx="32" cy="32" r="28" fill="currentColor" mask="url(#logo-cut-header)"/>
-          </svg>
+          <svg class="header-logo" viewBox="16 -1 68 68" aria-hidden="true"><use href="#logo-forme"/></svg>
           <span id="page-title" class="page-title">Forme</span>
         </div>
         <div class="header-right">
