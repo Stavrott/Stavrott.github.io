@@ -9,6 +9,8 @@ import { supabase }               from '../js/supabase.js';
 import { navigate }               from '../js/router.js';
 import { showToast, openModal, closeModal, showLoading, hideLoading, emptyState, confirmDialog, escapeHtml } from '../js/utils.js';
 import { startSeance, addExercicesFromRoutine, setProgrammeRef } from './seance-active.js';
+import { METRIC_TYPES, DEFAULT_METRIC_TYPE, metricFields } from '../js/metrics.js';
+import { setTypeOf }              from '../js/set-types.js';
 import { openRoutineBuilder }     from './routine-builder.js';
 import { openRoutineView }        from './routine-view.js';
 import { renderCoaching }         from './coaching.js';
@@ -57,19 +59,51 @@ const _SERIES_PAR_DEFAUT = () => [{ repos: 90 }, { repos: 90 }, { repos: 90 }];
 // Un exercice d'ancien programme n'était qu'un nom : il devient un
 // exercice détaillé avec 3 séries (charges reprises de la dernière perf
 // au lancement de la séance).
+//
+// La structure est du JSON libre, parfois écrit par un autre compte
+// (programme d'un coach) : on ne garde que des valeurs du type attendu.
+// L'affichage et la séance peuvent alors s'y fier.
+const _objet  = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const _texte  = (v, defaut) => (['string', 'number'].includes(typeof v) && String(v).trim() ? String(v).slice(0, 200) : defaut);
+const _nombre = v => (v == null || v === '' || typeof v === 'object' || !Number.isFinite(Number(v)) ? null : Number(v));
+const _uidSur = v => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? { uid: v } : {});
+
+function _normalizeSerie(s, type_metrique) {
+  s = _objet(s);
+  const out = { ..._uidSur(s.uid), repos: _nombre(s.repos) ?? 90 };
+  if (s.type != null) out.type = setTypeOf(s.type);
+  metricFields(type_metrique).forEach(f => { if (s[f.key] != null) out[f.key] = _nombre(s[f.key]); });
+  return out;
+}
+
 function _normalizeExo(ex) {
   if (typeof ex === 'string') return { nom: ex, type_metrique: 'kg_reps', repos_inter: 90, series: _SERIES_PAR_DEFAUT() };
-  return { ...ex, series: ex.series?.length ? ex.series : _SERIES_PAR_DEFAUT() };
+  ex = _objet(ex);
+  const type_metrique = Object.hasOwn(METRIC_TYPES, ex.type_metrique) ? ex.type_metrique : DEFAULT_METRIC_TYPE;
+  const series = Array.isArray(ex.series) ? ex.series : [];
+  return {
+    ..._uidSur(ex.uid),
+    nom: _texte(ex.nom, 'Exercice'),
+    type_metrique,
+    // null = enchaîné avec le suivant (superset) ; absent = repos normal.
+    repos_inter: ex.repos_inter === null ? null : _nombre(ex.repos_inter) ?? 90,
+    series: series.length ? series.map(s => _normalizeSerie(s, type_metrique)) : _SERIES_PAR_DEFAUT(),
+  };
 }
 
 export function normalizeJour(j) {
   if (typeof j === 'string') j = { nom: j };
+  j = _objet(j);
   return {
-    ...j,
-    nom: j?.nom || 'Séance',
-    joursSemaine: Array.isArray(j?.joursSemaine) ? j.joursSemaine : [],
-    exercices: (j?.exercices ?? []).map(_normalizeExo),
+    ...(typeof j.routine_id === 'string' ? { routine_id: j.routine_id } : {}),
+    nom: _texte(j.nom, 'Séance'),
+    joursSemaine: (Array.isArray(j.joursSemaine) ? j.joursSemaine : []).filter(d => Number.isInteger(d) && d >= 0 && d <= 6),
+    exercices: (Array.isArray(j.exercices) ? j.exercices : []).map(_normalizeExo),
   };
+}
+
+export function normalizeStructure(structure) {
+  return (Array.isArray(structure) ? structure : []).map(normalizeJour);
 }
 
 function _isLegacy(structure) {
@@ -144,7 +178,7 @@ export async function fetchProgrammes() {
   const { data, error } = await supabase.from('programmes').select('*')
     .eq('user_id', currentUser.id).order('created_at', { ascending: true });
   if (error) throw error;
-  return (data ?? []).map(p => ({ ...p, structure: (p.structure ?? []).map(normalizeJour) }));
+  return (data ?? []).map(p => ({ ...p, structure: normalizeStructure(p.structure) }));
 }
 
 async function _saveStructure(prog) {
