@@ -1,7 +1,7 @@
 # Forme : charte « Le corps » et reprise
 
-Mis à jour le 28/12/2026. Tout est sur la branche `claude/le-corps`, pas encore fusionnée dans
-`master` : l'appli en ligne n'a pas changé.
+Mis à jour le 28/12/2026. Tout est sur la branche `claude/gracious-brahmagupta-yh6jn6` (suite
+de `claude/le-corps`), pas encore fusionnée dans `master` : l'appli en ligne n'a pas changé.
 
 ## 1. L'idée
 
@@ -13,6 +13,10 @@ Le corps est l'image de l'appli. Il se colore avec l'effort, il se remplit avec 
 | Série | les muscles à sentir, à côté des deux photos du mouvement |
 | Repos | les muscles qui récupèrent |
 | Fin de séance | ce que la séance a travaillé |
+| Séances | un petit corps par séance |
+| Progrès | l'équilibre : haut / jambes, pousser / tirer, avant / arrière des cuisses |
+| Exercices | touche un muscle pour voir ses exercices |
+| Programmes | un petit corps par séance prévue |
 | Manger | une tranche par prise, des pieds à la tête, avec son assiette en face |
 
 La barre et les disques n'apparaissent que pendant une série.
@@ -69,7 +73,8 @@ L'accent se change dans Apparence. Il n'est donc jamais écrit en dur : toujours
 |---|---|
 | `css/variables.css` | couleurs, tailles, arrondis |
 | `css/corps.css` | composants de la charte, chargé en dernier |
-| `js/body-map.js` | `silhouetteHTML` (effort) et `corpsRempliHTML` (repas) |
+| `js/body-map.js` | `silhouetteHTML` (effort), `miniCorpsHTML` (listes), `corpsAToucherHTML` (Exercices), `corpsRempliHTML` (repas) |
+| `js/equilibre.js` | séries par muscle et zones d'équilibre |
 | `js/charge.js` | disques, goupille et réglage « Ma salle » |
 | `js/app.js` | thèmes et choix de l'accent |
 
@@ -79,7 +84,12 @@ Règles : une branche, un commit par point, rien dans `master` ni dans la base s
 ## 7. État
 
 **Fait** : accueil, série, repos, fin de séance, Manger (prises illimitées, heure libre,
-correction, jours précédents), « Ma salle ».
+correction, jours précédents), « Ma salle », Séances, Progrès, Exercices, Programmes, Profil, icône,
+refaire une séance (bouton dans le détail), note par exercice (gardée sur l'appareil).
+
+**Équilibre** : une série compte 1 pour le muscle principal, 0,5 pour les autres, sans échauffement ni
+cardio. Zones retenues, à ajuster dans `js/equilibre.js` : haut du corps 45 à 75 %, pousser 38 à 62 %,
+avant des cuisses 35 à 65 %. Aucun avis sous trois séances.
 
 **À décider avant la mise en ligne**
 1. Passer `supabase/migrations/20261228_nutrition_heure.sql` (colonne `heure`). Sans elle, l'heure
@@ -87,18 +97,15 @@ correction, jours précédents), « Ma salle ».
 2. Fusionner la branche dans `master`.
 3. Essayer sur un vrai téléphone.
 
-**Reste à mettre à la charte**
-- Séances (un corps par séance), Progrès (l'équilibre), Exercices (« touche un muscle »),
-  Programmes, Profil. Ces pages ont les couleurs et la police, pas encore la mise en page.
-- L'icône de l'appli, encore orange.
+**Reste à mettre à la charte** : Coaching, l'éditeur de séance et l'inscription.
 
-**Ensuite** : badges, valeurs réelles de la salle, refaire une séance, note par exercice,
-pas / sommeil / poids, recherche d'aliments, calories adaptatives.
+**Ensuite** : badges, valeurs réelles de la salle, pas / sommeil / poids, recherche d'aliments, calories adaptatives.
 
 ## 8. Contrôles automatiques
 
-`tests/app.cjs` (parties A, B, C, D) et `tests/manger.cjs`, sur une fausse base. Il faut Playwright et
+`tests/app.cjs` (parties A, B, C, D), `tests/manger.cjs` et `tests/charte.cjs`, sur une fausse base. Il faut Playwright et
 un fichier unique de `@supabase/supabase-js` au format module, indiqué par `SUPABASE_JS`.
 
     SUPABASE_JS=/chemin/sb.mjs node tests/app.cjs A
     SUPABASE_JS=/chemin/sb.mjs node tests/manger.cjs
+    SUPABASE_JS=/chemin/sb.mjs node tests/charte.cjs
