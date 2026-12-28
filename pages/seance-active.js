@@ -1,7 +1,7 @@
 import { currentUser }               from '../js/auth.js';
 import { supabase }                   from '../js/supabase.js';
 import { showToast, formatTime, openModal, closeModal, confirmDialog, localDateStr, calc1RM } from '../js/utils.js';
-import { enqueueInsert, enqueueUpdate, enqueueDelete, cancelQueued, patchQueuedInsert, pendingCount, newRowId } from '../js/sync-queue.js';
+import { enqueueInsert, enqueueUpdate, enqueueDelete, cancelQueued, patchQueuedInsert, pendingCount, newRowId, enqueueTask, registerTask } from '../js/sync-queue.js';
 import { startRestTimer, hideTimer }  from '../components/timer.js';
 import { APP_CONFIG }                 from '../js/config.js';
 import { metricFields, parseFieldValue, fieldByKey, FIELD_DB_COLUMN, DEFAULT_METRIC_TYPE, formatFieldValue, formatFieldDisplay, fieldInputAttrs, isDureeField, formatDuree } from '../js/metrics.js';
@@ -1521,6 +1521,8 @@ export async function addExercicesFromRoutine(routine) {
 
 async function _removeExo(ei) {
   if (!await confirmDialog(`Supprimer "${_state.exercices[ei]?.nom}" de la séance ?`)) return;
+  // Ses séries déjà validées sont enregistrées : elles partent avec lui.
+  for (const set of _state.exercices[ei].sets) await _deleteSerie(set);
   _state.exercices.splice(ei, 1);
   render();
   _persistState();
@@ -2112,6 +2114,7 @@ async function _doFinish(duree, calories, muscles) {
     muscles_travailles: muscles.length ? muscles : null,
   };
   const records = _recordsDuJour();
+  if (records.length) changes.records = records;
   let error = null;
   try { ({ error } = await supabase.from('seances').update(changes).eq('id', _state.seance.id)); } catch (e) { error = e; }
   if (error) {
@@ -2120,11 +2123,6 @@ async function _doFinish(duree, calories, muscles) {
     showToast(`Séance terminée — ${duree} min. Synchro dès que le réseau revient.`, 'success', 5000);
   } else {
     showToast(`Séance terminée — ${duree} min`, 'success', 4000);
-  }
-  // Records du jour : colonne facultative (seances.records). Si elle
-  // n'existe pas encore, on ignore l'erreur.
-  if (records.length) {
-    try { await supabase.from('seances').update({ records }).eq('id', _state.seance.id); } catch {}
   }
   await _syncRoutineProgress();
   await _syncProgrammeProgress();
@@ -2163,37 +2161,60 @@ async function _syncRoutineProgress() {
 }
 
 // Même chose pour une séance lancée depuis un programme : la séance du
-// programme garde les charges réellement faites.
+// programme garde les charges réellement faites. Ce qui a été fait est figé
+// ici, puis reporté dans le programme tel qu'il est au moment de l'envoi :
+// hors ligne, la tâche part dans la file et passera plus tard.
 async function _syncProgrammeProgress() {
   const ref = _state?.programmeRef;
   if (!ref?.id || ref.day == null || ref.coach) return;
-  try {
-    const { data: prog, error } = await supabase
-      .from('programmes').select('structure').eq('id', ref.id).single();
-    if (error || !prog) return;
-    const structure = Array.isArray(prog.structure) ? [...prog.structure] : [];
-    const jour = structure[ref.day];
-    if (!jour || typeof jour !== 'object') return;
-
-    const exercices = (jour.exercices ?? []).map(ex => {
-      const performed = _state.exercices.find(e => e.nom === ex.nom);
-      if (!performed) return ex;
-      const fields = metricFields(performed.type_metrique);
-      const series = performed.sets.map((s, i) => {
-        const base = ex.series?.[i] ?? { uid: _uid(), repos: s.repos ?? 90 };
-        const out  = { ...base, type: s.type ?? base.type };
-        fields.forEach(f => { out[f.key] = s[f.key]; });
+  const payload = {
+    programmeId: ref.id,
+    day: ref.day,
+    nom: _state.seance.nom,
+    exercices: _state.exercices.map(({ nom, type_metrique, repos_inter, sets }) => ({
+      nom, type_metrique, repos_inter,
+      sets: sets.map(s => {
+        const out = { type: s.type, repos: s.repos };
+        metricFields(type_metrique).forEach(f => { out[f.key] = s[f.key] ?? null; });
         return out;
-      });
-      return { ...ex, type_metrique: performed.type_metrique, repos_inter: performed.repos_inter, series };
-    });
-
-    structure[ref.day] = { ...jour, exercices };
-    await supabase.from('programmes').update({ structure }).eq('id', ref.id);
-  } catch {
-    // Best-effort, comme pour les routines.
-  }
+      }),
+    })),
+  };
+  let error = null;
+  try { error = await _applyProgrammeProgress(payload); } catch (e) { error = e; }
+  if (error) enqueueTask('programme-progress', payload);
 }
+
+async function _applyProgrammeProgress({ programmeId, day, nom, exercices: faits }) {
+  const { data: prog, error } = await supabase
+    .from('programmes').select('structure').eq('id', programmeId).maybeSingle();
+  if (error) return error;
+  if (!prog) return null; // programme supprimé entre-temps : rien à reporter
+  const structure = Array.isArray(prog.structure) ? [...prog.structure] : [];
+  // Les séances du programme ont pu être réordonnées depuis.
+  const parNom = structure.findIndex(j => j?.nom === nom);
+  const idx  = structure[day]?.nom === nom || parNom === -1 ? day : parNom;
+  const jour = structure[idx];
+  if (!jour || typeof jour !== 'object') return null;
+
+  const exercices = (jour.exercices ?? []).map(ex => {
+    const performed = faits.find(e => e.nom === ex.nom);
+    if (!performed) return ex;
+    const fields = metricFields(performed.type_metrique);
+    const series = performed.sets.map((s, i) => {
+      const base = ex.series?.[i] ?? { uid: _uid(), repos: s.repos ?? 90 };
+      const out  = { ...base, type: s.type ?? base.type };
+      fields.forEach(f => { out[f.key] = s[f.key]; });
+      return out;
+    });
+    return { ...ex, type_metrique: performed.type_metrique, repos_inter: performed.repos_inter, series };
+  });
+
+  structure[idx] = { ...jour, exercices };
+  const { error: errMaj } = await supabase.from('programmes').update({ structure }).eq('id', programmeId);
+  return errMaj ?? null;
+}
+registerTask('programme-progress', _applyProgrammeProgress);
 
 function _reset() {
   _focusBlockIdx = null;
