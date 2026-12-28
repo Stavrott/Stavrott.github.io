@@ -258,3 +258,6 @@ alter table public.seances add column if not exists records jsonb;
 
 -- Règles d'accès plus rapides et index manquants. Voir
 -- supabase/migrations/20261228_rls_index.sql (relançable).
+
+-- Une série appartient à une séance de son propriétaire. Voir
+-- supabase/migrations/20261228_series_seance_proprietaire.sql (relançable).

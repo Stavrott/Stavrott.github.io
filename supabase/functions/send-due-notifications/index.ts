@@ -49,6 +49,33 @@ async function _secretValide(recu: string) {
   return diff === 0;
 }
 
+// L'adresse d'un abonnement est écrite par l'utilisateur : on n'appelle que
+// les services push des navigateurs, et jamais plus de 5 s.
+const HOTES_PUSH = [
+  /^fcm\.googleapis\.com$/,
+  /(^|\.)push\.services\.mozilla\.com$/,
+  /(^|\.)push\.apple\.com$/,
+  /(^|\.)notify\.windows\.com$/,
+];
+const ENVOI_MAX_MS = 5_000;
+
+function _adresseValide(endpoint: string) {
+  try {
+    const u = new URL(endpoint);
+    return u.protocol === 'https:' && !u.port && HOTES_PUSH.some((h) => h.test(u.hostname));
+  } catch {
+    return false;
+  }
+}
+
+function _avecDelai<T>(promesse: Promise<T>): Promise<T> {
+  let id: number;
+  const delai = new Promise<never>((_, reject) => {
+    id = setTimeout(() => reject(new Error(`pas de réponse en ${ENVOI_MAX_MS} ms`)), ENVOI_MAX_MS);
+  });
+  return Promise.race([promesse, delai]).finally(() => clearTimeout(id));
+}
+
 const STEP_MS = 1_000;
 const TOTAL_MS = 55_000;
 
@@ -58,6 +85,7 @@ async function sendDue(admin: ReturnType<typeof createClient>, appServer: webpus
     .select('id, user_id, title, body')
     .eq('sent', false)
     .lte('deliver_at', new Date().toISOString())
+    .order('deliver_at')
     .limit(50);
 
   if (error || !due?.length) return;
@@ -82,13 +110,17 @@ async function sendDue(admin: ReturnType<typeof createClient>, appServer: webpus
     }
 
     for (const sub of subs ?? []) {
+      if (!_adresseValide(sub.endpoint)) {
+        console.warn(`[push] abonnement ${sub.id} ignoré : service push inconnu`);
+        continue;
+      }
       const hote = (() => { try { return new URL(sub.endpoint).host; } catch { return '?'; } })();
       try {
         const subscriber = appServer.subscribe({
           endpoint: sub.endpoint,
           keys: { p256dh: sub.p256dh, auth: sub.auth_key },
         });
-        await subscriber.pushTextMessage(
+        await _avecDelai(subscriber.pushTextMessage(
           JSON.stringify({ title: notif.title, body: notif.body }),
           {
             // Sans urgence haute, la livraison part en `normal` : Android est
@@ -103,7 +135,7 @@ async function sendDue(admin: ReturnType<typeof createClient>, appServer: webpus
             // dire — mieux vaut qu'elle expire.
             ttl: 120,
           },
-        );
+        ));
         console.info(`[push] envoyé -> ${hote} (notif ${notif.id})`);
       } catch (e) {
         const msg = String(e);
