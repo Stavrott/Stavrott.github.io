@@ -7,6 +7,7 @@ import { SET_TYPES, setTypeOf, isWorkingRow, setTypeClass, setTypeLabel } from '
 import { formatDuree } from '../js/metrics.js';
 import { fetchAll } from '../js/perf.js';
 import { hasPending } from '../js/sync-queue.js';
+import { openSeanceEdit } from './seance-edit.js';
 
 // ── Chargement de la page ─────────────────────────────────────────────
 
@@ -624,7 +625,13 @@ async function _openSeanceDetail(seanceId, seanceNom, section) {
   openModal({
     title: seanceNom || 'Détail',
     body: `<div style="padding:var(--space-4);text-align:center"><div class="spinner" style="margin:0 auto"></div></div>`,
-    footer: `<button class="btn btn-secondary btn-full" id="btn-del-seance-detail" style="color:var(--color-error)">Supprimer cette séance</button>`,
+    footer: `
+      <button class="btn btn-secondary" id="btn-del-seance-detail" style="color:var(--color-error)">Supprimer</button>
+      <button class="btn btn-primary" id="btn-edit-seance-detail" style="flex:1">Modifier</button>`,
+  });
+
+  document.getElementById('btn-edit-seance-detail')?.addEventListener('click', () => {
+    openSeanceEdit(seanceId, () => { if (section?.isConnected) loadSeances(section); });
   });
 
   document.getElementById('btn-del-seance-detail')?.addEventListener('click', () => {
@@ -632,7 +639,7 @@ async function _openSeanceDetail(seanceId, seanceNom, section) {
   });
 
   try {
-    const [{ data: series }, { data: seance }] = await Promise.all([
+    const [{ data: series, error }, { data: seance }] = await Promise.all([
       supabase
         .from('series')
         .select('exercice_nom, numero_serie, poids_kg, repetitions, duree_s, vitesse_kmh, inclinaison_pct, resistance, temps_repos_s, notes, type_serie')
@@ -641,11 +648,12 @@ async function _openSeanceDetail(seanceId, seanceNom, section) {
         .order('numero_serie'),
       supabase
         .from('seances')
-        .select('calories_estimees, muscles_travailles')
+        .select('calories_estimees, muscles_travailles, notes')
         .eq('id', seanceId)
         .maybeSingle(),
     ]);
 
+    if (error) throw error;
     if (!series?.length) {
       document.getElementById('modal-body').innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-6)">Aucune série enregistrée.</p>`;
       return;
@@ -704,6 +712,7 @@ export function seanceDetailHTML(series, seance) {
         ${muscles.map(m => `<span class="muscle-tag">${escapeHtml(m)}</span>`).join('')}
       </div>
     </div>` : ''}
+    ${seance?.notes ? `<p style="margin-bottom:var(--space-5);font-size:var(--font-size-sm);color:var(--text-secondary);line-height:1.6;white-space:pre-line">${escapeHtml(seance.notes)}</p>` : ''}
     ${Object.entries(byExo).map(([nom, sets]) => `
       <div style="margin-bottom:var(--space-5)">
         <p style="font-weight:800;font-size:var(--font-size-sm);margin-bottom:var(--space-2)">${escapeHtml(nom)}</p>

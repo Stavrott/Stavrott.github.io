@@ -797,3 +797,22 @@ button.set-num:active { transform: scale(0.88); }
 .week-dot-circle.done svg {
   stroke: white;
 }
+
+/* ── Correction d'une séance terminée (pages/seance-edit.js) ───────── */
+.sedit { display: flex; flex-direction: column; gap: var(--space-4); }
+.sedit-duo { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.sedit-duo > * { min-width: 0; }
+.sedit-exo { padding-bottom: var(--space-4); }
+.sedit-exo-nom { font-weight: 800; font-size: var(--font-size-sm); margin-bottom: var(--space-2); }
+.sedit-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; }
+.sedit-type { position: relative; flex-shrink: 0; padding: 8px 4px 8px 0; }
+.sedit-type select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.sedit-type select:focus-visible { opacity: 0.01; }
+.sedit-type:focus-within .set-num { border-color: var(--color-primary); }
+.sedit-champ { display: flex; align-items: center; gap: 4px; flex: 1 1 0; min-width: 0; font-size: 11px; color: var(--text-muted); }
+.sedit-champ .set-input { flex: 1 1 0; width: 0; min-width: 0; }
+.sedit-champ span { flex-shrink: 0; }
+.sedit-champ .sedit-erreur { border-color: var(--color-error); }
+.sedit-del { flex-shrink: 0; color: var(--text-muted); }
+.sedit-ajout { display: flex; gap: var(--space-2); }
+.sedit-ajout .form-input { flex: 1; min-width: 0; }

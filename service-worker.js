@@ -1,4 +1,4 @@
-const CACHE_NAME = 'forme-v53';
+const CACHE_NAME = 'forme-v54';
 // Polices Google : cache à part, non versionné (elles ne changent pas),
 // pour ne pas les retélécharger à chaque mise à jour de l'appli.
 const FONT_CACHE = 'forme-fonts';
@@ -34,6 +34,7 @@ const STATIC_ASSETS = [
   '/js/exercices-plus.js',
   '/pages/home.js',
   '/pages/seances.js',
+  '/pages/seance-edit.js',
   '/pages/seance-active.js',
   '/pages/routine-builder.js',
   '/pages/routine-view.js',
