@@ -536,6 +536,7 @@ function _renderFocus() {
         <h2 class="focus-title" data-action="show-exo-detail" data-exo="${ei0}">
           ${superset ? indices.map(i => _esc(_state.exercices[i].nom)).join(' + ') : _esc(first.nom)}
         </h2>
+        ${!superset && noteExo(first.nom) ? `<button class="focus-note" data-action="note-exo" data-exo="${ei0}" aria-label="Modifier la note">${_esc(noteExo(first.nom))}</button>` : ''}
         ${!superset && first.lastPerf ? `<p class="focus-hint">Dernière fois : ${_esc(first.lastPerf)}</p>` : ''}
         ${prOk ? `<p class="focus-record is-new">Nouveau record aujourd’hui</p>`
           : rec ? `<p class="focus-record">Record : ${String(rec.poids).replace('.', ',')} kg · 1RM estimé ${rec.e1rm} kg</p>` : ''}
@@ -946,6 +947,7 @@ function _visuelHTML(exo, ei) {
 `}
     <div class="focus-sentir">
       ${muscles.length ? `<span>À sentir : ${_esc(muscles.slice(0, 2).join(', ').toLowerCase())}</span>` : ''}
+      ${noteExo(exo.nom) ? '' : `<button class="focus-replier" data-action="note-exo" data-exo="${_state.exercices.indexOf(exo)}">Ajouter une note</button>`}
       <button class="focus-replier" data-action="replier-visuel" aria-expanded="${!replie}">${replie ? 'Voir le mouvement' : 'Masquer'}</button>
     </div>`;
 }
@@ -953,6 +955,33 @@ function _visuelHTML(exo, ei) {
 function _basculerVisuel() {
   lsSet(_VISUEL_KEY, lsGet(_VISUEL_KEY) === '1' ? '0' : '1');
   render();
+}
+
+// ── Note par exercice (réglage du siège, prise…) ──────────────────────
+// Gardée sur l'appareil, comme « Ma salle », et reprise à chaque séance.
+const _notesKey = () => `forme_notes_exo_${currentUser?.id ?? 'anon'}`;
+const noteExo = nom => (lsGet(_notesKey()) ?? {})[nom] ?? '';
+
+function _editerNote(nom) {
+  if (!nom) return;
+  openModal({
+    title: nom,
+    body: `
+      <div class="form-group">
+        <label class="form-label" for="note-exo">Ta note pour cet exercice</label>
+        <textarea class="form-input form-textarea" id="note-exo" rows="3" maxlength="200"
+          placeholder="Siège cran 4, prise serrée…">${_esc(noteExo(nom))}</textarea>
+        <p class="focus-hint">Affichée à chaque séance, gardée sur cet appareil.</p>
+      </div>`,
+    footer: `<button class="btn btn-primary" id="btn-note-ok" style="flex:1">Enregistrer</button>`,
+  });
+  document.getElementById('btn-note-ok').addEventListener('click', () => {
+    const { [nom]: _, ...notes } = lsGet(_notesKey()) ?? {};
+    const texte = document.getElementById('note-exo').value.trim();
+    lsSet(_notesKey(), texte ? { ...notes, [nom]: texte } : notes);
+    closeModal();
+    render();
+  });
 }
 
 function _chargeBloc(exo, poids) {
@@ -1323,6 +1352,7 @@ async function _onCardClick(e) {
   if (action === 'apply-suggest') { _applySuggestion(parseInt(exo)); return; }
   if (action === 'regler-charge') { _reglerCharge(parseInt(exo)); return; }
   if (action === 'replier-visuel') { _basculerVisuel(); return; }
+  if (action === 'note-exo')       { _editerNote(_state.exercices[parseInt(exo)]?.nom); return; }
   if (action === 'add-warmup')    { _addWarmup(parseInt(exo)); return; }
   // Après une validation, le focus suit à nouveau la progression.
   if (action === 'toggle-done' || action === 'toggle-round') {
