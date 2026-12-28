@@ -69,16 +69,19 @@ export function closeModal() {
 // ── Dialogue de confirmation (remplace window.confirm) ─────────────────
 
 export function confirmDialog(message, opts = {}) {
-  const { title = 'Confirmer', confirmLabel = 'Supprimer', cancelLabel = 'Annuler', danger = true } = opts;
+  const { title = 'Confirmer', confirmLabel = 'Supprimer', cancelLabel = 'Annuler', danger = true, items = [] } = opts;
 
   return new Promise((resolve) => {
     let resolved = false;
     const finish = (val) => { if (!resolved) { resolved = true; resolve(val); } };
 
-    // Message en texte brut, comme pour showToast.
+    // Message en texte brut, comme pour showToast. `items` : détail affiché
+    // en liste sous le message.
     const close = openModal({
       title,
-      body: `<p style="font-size:var(--font-size-sm);color:var(--text-secondary);line-height:1.6">${escapeHtml(message)}</p>`,
+      body: `<p style="font-size:var(--font-size-sm);color:var(--text-secondary);line-height:1.6">${escapeHtml(message)}</p>
+        ${items.length ? `<ul style="margin-top:8px;padding-left:18px;list-style:disc;font-size:var(--font-size-sm);color:var(--text-secondary);line-height:1.6">
+          ${items.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul>` : ''}`,
       footer: `
         <button class="btn btn-secondary" id="confirm-cancel">${cancelLabel}</button>
         <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="confirm-ok" style="flex:1">${confirmLabel}</button>`,

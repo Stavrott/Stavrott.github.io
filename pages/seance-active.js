@@ -1,7 +1,7 @@
 import { currentUser }               from '../js/auth.js';
 import { supabase }                   from '../js/supabase.js';
 import { showToast, formatTime, openModal, closeModal, confirmDialog, localDateStr, calc1RM } from '../js/utils.js';
-import { enqueueInsert, enqueueUpdate, enqueueDelete, cancelQueued, patchQueuedInsert, pendingCount } from '../js/sync-queue.js';
+import { enqueueInsert, enqueueUpdate, enqueueDelete, enqueueTask, registerTask, flushQueue, hasPending, pendingCount, newRowId, rowIdOfQueued, sessionValide } from '../js/sync-queue.js';
 import { startRestTimer, hideTimer }  from '../components/timer.js';
 import { APP_CONFIG }                 from '../js/config.js';
 import { metricFields, parseFieldValue, fieldByKey, FIELD_DB_COLUMN, DEFAULT_METRIC_TYPE, formatFieldValue, formatFieldDisplay, fieldInputAttrs, isDureeField, formatDuree } from '../js/metrics.js';
@@ -9,7 +9,7 @@ import { SET_TYPES, DEFAULT_SET_TYPE, setTypeOf, isWorkingSet, setTypeLabel, set
 import { estimateCaloriesSeance, musclesTravailles, sportMinutes } from '../js/calories.js';
 import { muscleShares, muscleWeights, muscleBarsHTML, formatKg } from '../js/pulse-ui.js';
 import { bodyMapHTML, highlightMuscles, groupsFromMuscleNames } from '../js/body-map.js';
-import { getPoidsActuel } from './profil.js';
+import { getPoidsActuel, getPoidsConnu } from './profil.js';
 import { navigate } from '../js/router.js';
 import { fetchExerciseImage } from '../js/exercisedb.js';
 
@@ -34,7 +34,10 @@ let _focusBlockIdx = null; // bloc choisi à la main ; null = suivre la progress
 
 // ── Persistance localStorage (survie aux rechargements SW) ────────────
 
-const _PERSIST_KEY = 'forme_active_seance';
+const _PERSIST_KEY = 'forme_active_seance'; // clé commune des versions antérieures
+// Une clé par compte : sur un téléphone partagé, la séance en cours de l'un
+// n'est ni reprise ni effacée par l'autre.
+const _persistKey  = () => `${_PERSIST_KEY}_${currentUser?.id ?? 'anon'}`;
 
 // Au-delà de ce délai depuis le début, une séance encore "active" en
 // localStorage n'a pas duré tout ce temps : l'appli a été coupée en cours
@@ -44,7 +47,7 @@ const _STALE_SEANCE_MS = 12 * 60 * 60 * 1000; // 12 h
 function _persistState() {
   if (!_state || !_startTime) return;
   try {
-    localStorage.setItem(_PERSIST_KEY, JSON.stringify({
+    localStorage.setItem(_persistKey(), JSON.stringify({
       seanceId:            _state.seance.id,
       seanceNom:           _state.seance.nom,
       seanceDate:          _state.seance.date,
@@ -59,24 +62,27 @@ function _persistState() {
 }
 
 function _clearPersist() {
-  try { localStorage.removeItem(_PERSIST_KEY); } catch {}
+  try {
+    localStorage.removeItem(_persistKey());
+    localStorage.removeItem(_PERSIST_KEY);
+  } catch {}
 }
 
 export async function tryRestoreSeance() {
   if (_state) return true; // déjà une séance active
   try {
-    const raw = localStorage.getItem(_PERSIST_KEY);
+    const raw = localStorage.getItem(_persistKey()) ?? localStorage.getItem(_PERSIST_KEY);
     if (!raw) return false;
     const saved = JSON.parse(raw);
     if (!saved?.seanceId || !saved?.startTime) return false;
 
     // Vérifie que la séance existe en DB et n'est pas déjà terminée. Sans
-    // réseau, on reprend la copie locale : seule une réponse de la base
-    // (séance absente ou terminée) autorise à l'effacer.
-    const { data, error } = await supabase.from('seances')
+    // réseau ou sans session valide, on reprend la copie locale : seule une
+    // vraie réponse de la base autorise à l'effacer.
+    const { data, error } = await _avantDelai(supabase.from('seances')
       .select('id, nom, date, duree_minutes')
-      .eq('id', saved.seanceId).maybeSingle();
-    if (!error && (!data || data.duree_minutes != null)) { _clearPersist(); return false; }
+      .eq('id', saved.seanceId).maybeSingle(), { error: 'delai' });
+    if (data?.duree_minutes != null || (!error && !data && await sessionValide())) { _clearPersist(); return false; }
     const seance = data ?? { id: saved.seanceId, nom: saved.seanceNom, date: saved.seanceDate };
 
     _state = {
@@ -87,6 +93,10 @@ export async function tryRestoreSeance() {
       routineExerciceNoms: saved.routineExerciceNoms ?? [],
       exercices:           saved.exercices ?? [],
     };
+    for (const set of _state.exercices.flatMap(e => e.sets)) {
+      if (set.syncId && !set.dbId) set.dbId = rowIdOfQueued(set.syncId);
+      delete set.syncId;
+    }
     _startTime = saved.startTime;
 
     // Séance reprise longtemps après le début : le chrono mural afficherait
@@ -94,23 +104,14 @@ export async function tryRestoreSeance() {
     // sur le temps de travail réellement horodaté (première → dernière
     // série), qui repart de là et continue de tourner normalement.
     if (Date.now() - saved.startTime > _STALE_SEANCE_MS) {
-      const { data: series } = await supabase
-        .from('series')
-        .select('created_at')
-        .eq('seance_id', saved.seanceId)
-        .order('created_at', { ascending: true });
-
-      const spanMs = series?.length
-        ? new Date(series.at(-1).created_at).getTime() - new Date(series[0].created_at).getTime()
-        : 0;
-      _startTime = Date.now() - spanMs;
-      _persistState();
+      _startTime = Date.now() - (_etendueSeriesMs() ?? 0);
     }
+    _persistState();
 
     _lastActiveExoIndex = null;
     return true;
   } catch {
-    _clearPersist();
+    _state = null;
     return false;
   }
 }
@@ -133,17 +134,6 @@ export function setProgrammeRef(ref) {
   _persistState();
 }
 
-// Une série mise en file d'attente hors-ligne vient d'être enregistrée :
-// elle récupère son identifiant en base (pour les corrections ultérieures).
-window.addEventListener('forme-sync-inserted', (e) => {
-  if (!_state || e.detail?.table !== 'series') return;
-  for (const ex of _state.exercices) {
-    for (const set of ex.sets) {
-      if (set.syncId === e.detail.localId) { set.syncId = null; set.dbId = e.detail.id; }
-    }
-  }
-  _persistState();
-});
 window.addEventListener('forme-sync-change', (e) => {
   const el = document.getElementById('sync-pill');
   if (!el) return;
@@ -238,10 +228,10 @@ export function requestFinishSeance() {
 
 // ── Démarrer ──────────────────────────────────────────────────────────
 
-export async function startSeance(nom, section, onFinish) {
+export async function startSeance(nom, section, onFinish, date = localDateStr()) {
   const { data, error } = await supabase
     .from('seances')
-    .insert({ user_id: currentUser.id, nom, date: localDateStr() })
+    .insert({ user_id: currentUser.id, nom, date })
     .select().single();
 
   if (error) throw error;
@@ -280,26 +270,28 @@ export const MAX_OVERHEAD_MIN = 30;
 // Durée réelle de la séance, bornée par l'intervalle des séries en DB.
 // Le chrono seul produisait des durées (et donc des calories, linéaires en
 // durée) délirantes dès qu'une séance était reprise après une coupure.
-async function _realDurationMinutes() {
-  const chrono = _elapsedMinutes();
-  try {
-    const { data } = await supabase
-      .from('series')
-      .select('created_at')
-      .eq('seance_id', _state.seance.id)
-      .order('created_at', { ascending: true });
+// Sans réseau, une lecture est retentée plusieurs secondes avant d'échouer :
+// au-delà de ce délai, on se passe de la réponse.
+const _ATTENTE_MAX_MS = 2500;
+const _avantDelai = (promesse, secours) => Promise.race([
+  promesse,
+  new Promise(r => setTimeout(() => r(secours), _ATTENTE_MAX_MS)),
+]);
 
-    if (!data?.length) return Math.min(chrono, MAX_OVERHEAD_MIN);
+// Temps écoulé entre la première et la dernière série validée. null si une
+// série n'est pas horodatée (séance ouverte avec une version antérieure).
+function _etendueSeriesMs() {
+  const faites = _state.exercices.flatMap(e => e.sets.filter(s => s.done));
+  if (faites.some(s => !s.doneAt)) return null;
+  const t = faites.map(s => s.doneAt);
+  return t.length ? Math.max(...t) - Math.min(...t) : 0;
+}
 
-    const spanMin = Math.round(
-      (new Date(data.at(-1).created_at).getTime() - new Date(data[0].created_at).getTime()) / 60000
-    );
-    return Math.max(1, Math.min(chrono, spanMin + MAX_OVERHEAD_MIN));
-  } catch {
-    // Hors-ligne : on garde le chrono, _repairAberrantSessions corrigera au
-    // prochain chargement de la page Séances si la valeur est incohérente.
-    return chrono;
-  }
+function _realDurationMinutes() {
+  const chrono  = _elapsedMinutes();
+  const etendue = _etendueSeriesMs();
+  if (etendue == null) return chrono;
+  return Math.max(1, Math.min(chrono, Math.round(etendue / 60000) + MAX_OVERHEAD_MIN));
 }
 
 // ── Regroupement en blocs single / superset ────────────────────────────
@@ -401,7 +393,7 @@ function _loadCardImages() {
     const nom = el.dataset.imgNom;
     fetchExerciseImage(nom).then(url => {
       if (!el.isConnected || !url) return;
-      el.innerHTML = `<img src="${url}" alt="" style="width:100%;height:100%;object-fit:cover;display:block" onerror="this.style.display='none'">`;
+      el.innerHTML = `<img src="${_esc(url)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block" onerror="this.style.display='none'">`;
     });
   });
 }
@@ -771,23 +763,29 @@ function _focusStep(ei, si, key, dir) {
 
 // ── Enregistrement des séries (avec file hors-ligne) ─────────────────
 
-async function _saveSerie(set, row) {
-  let data = null;
-  try { ({ data } = await supabase.from('series').insert(row).select().single()); } catch {}
-  if (data?.id) { set.dbId = data.id; set.syncId = null; return; }
-  // Réseau indisponible : la série reste validée et partira dès que
-  // possible (js/sync-queue.js). Rien n'est perdu.
-  set.dbId = null;
-  set.syncId = enqueueInsert('series', row);
+function _saveSerie(set, serie) {
+  // Identifiant et heure fixés ici, en file avant tout envoi : un second
+  // appui, une correction ou une fermeture de l'appli pendant l'attente
+  // du réseau visent la bonne ligne, datée du moment de l'effort.
+  const id = newRowId();
+  set.dbId = id;
+  set.doneAt = Date.now();
+  enqueueInsert('series', { ...serie, id, created_at: new Date(set.doneAt).toISOString() });
+  _persistState();
+  flushQueue();
 }
 
-async function _deleteSerie(set) {
-  if (set.syncId) { cancelQueued(set.syncId); set.syncId = null; return; }
-  if (!set.dbId) return;
-  let error = null;
-  try { ({ error } = await supabase.from('series').delete().eq('id', set.dbId)); } catch (e) { error = e; }
-  if (error) enqueueDelete('series', set.dbId);
+function _deleteSerie(set) {
+  if (set.dbId) enqueueDelete('series', set.dbId);
   set.dbId = null;
+  set.doneAt = null;
+  flushQueue();
+}
+
+function _updateSerie(set, changes) {
+  if (!set.dbId) return;
+  enqueueUpdate('series', set.dbId, changes);
+  flushQueue();
 }
 
 // ── Records ───────────────────────────────────────────────────────────
@@ -1361,7 +1359,7 @@ function _openSetTypePicker(ei, si) {
     }));
 }
 
-async function _setSerieType(ei, si, type) {
+function _setSerieType(ei, si, type) {
   const set = _state.exercices[ei]?.sets[si];
   if (!set || setTypeOf(set.type) === setTypeOf(type)) return;
 
@@ -1370,14 +1368,7 @@ async function _setSerieType(ei, si, type) {
   // Série déjà validée : la ligne existe en base, on la requalifie sur place
   // plutôt que de la supprimer et de la réécrire — l'horodatage d'origine
   // sert au calcul de la durée de séance.
-  // Hors ligne, la modification part dans la file comme les autres.
-  if (set.syncId) {
-    patchQueuedInsert(set.syncId, { type_serie: set.type });
-  } else if (set.dbId) {
-    let error = null;
-    try { ({ error } = await supabase.from('series').update({ type_serie: set.type }).eq('id', set.dbId)); } catch (e) { error = e; }
-    if (error) enqueueUpdate('series', set.dbId, { type_serie: set.type });
-  }
+  _updateSerie(set, { type_serie: set.type });
 
   render();
   _persistState();
@@ -1518,6 +1509,8 @@ export async function addExercicesFromRoutine(routine) {
 
 async function _removeExo(ei) {
   if (!await confirmDialog(`Supprimer "${_state.exercices[ei]?.nom}" de la séance ?`)) return;
+  // Ses séries déjà validées sont enregistrées : elles partent avec lui.
+  for (const set of _state.exercices[ei].sets) _deleteSerie(set);
   _state.exercices.splice(ei, 1);
   render();
   _persistState();
@@ -1602,7 +1595,7 @@ async function _removeSerie(ei, si) {
   if (!exo) return;
   if (exo.sets.length <= 1) { showToast('Minimum 1 série', 'warning'); return; }
   const set = exo.sets[si];
-  if (set) await _deleteSerie(set);
+  if (set) _deleteSerie(set);
   exo.sets.splice(si, 1);
   render();
   _persistState();
@@ -1613,7 +1606,7 @@ async function _removeRound(indices, r) {
   if (maxSets <= 1) { showToast('Minimum 1 série', 'warning'); return; }
   for (const idx of indices) {
     const s = _state.exercices[idx].sets[r];
-    if (s) await _deleteSerie(s);
+    if (s) _deleteSerie(s);
   }
   indices.forEach(idx => _state.exercices[idx].sets.splice(r, 1));
   render();
@@ -1622,7 +1615,7 @@ async function _removeRound(indices, r) {
 
 // ── Édition valeur série validée (enregistre en DB au blur) ──────────
 
-async function _onInputBlur(e) {
+function _onInputBlur(e) {
   const input = e.target.closest('[data-field]');
   if (!input) return;
   const { field, exo: exoStr, set: setStr } = input.dataset;
@@ -1632,11 +1625,7 @@ async function _onInputBlur(e) {
   set[field] = parseFieldValue(f, input.value);
   const col = FIELD_DB_COLUMN[field];
   if (!col) return;
-  if (set.syncId) { patchQueuedInsert(set.syncId, { [col]: set[field] }); _persistState(); return; }
-  if (!set.dbId) return;
-  let error = null;
-  try { ({ error } = await supabase.from('series').update({ [col]: set[field] }).eq('id', set.dbId)); } catch (e) { error = e; }
-  if (error) enqueueUpdate('series', set.dbId, { [col]: set[field] });
+  _updateSerie(set, { [col]: set[field] });
   _persistState();
 }
 
@@ -1782,14 +1771,14 @@ async function _toggleDone(ei, si) {
     };
     fields.forEach(f => { row[FIELD_DB_COLUMN[f.key]] = set[f.key] ?? null; });
 
-    await _saveSerie(set, row);
+    _saveSerie(set, row);
     _checkRecord(exo, set);
 
     startRestTimer(set.repos, _nextLabel(ei, si));
   } else {
     set.done = false;
     set.pr = null;
-    await _deleteSerie(set);
+    _deleteSerie(set);
   }
 
   render();
@@ -1836,7 +1825,7 @@ async function _toggleRound(indices, r) {
     };
     fields.forEach(f => { row[FIELD_DB_COLUMN[f.key]] = set[f.key] ?? null; });
 
-    await _saveSerie(set, row);
+    _saveSerie(set, row);
     _checkRecord(exo, set);
   }
 
@@ -1856,18 +1845,22 @@ async function _fetchLastPerf(nom, type_metrique = DEFAULT_METRIC_TYPE) {
   try {
     const { data } = await supabase
       .from('series')
-      .select(cols.join(', '))
+      .select(['seance_id', ...cols].join(', '))
       .eq('user_id', currentUser.id)
       .eq('exercice_nom', nom)
+      .neq('seance_id', _state.seance.id)
       // Un échauffement à 40 kg ne doit pas s'afficher comme la charge de
       // référence de la dernière fois, ni servir de valeur pré-remplie.
       .neq('type_serie', 'echauffement')
       .order('created_at', { ascending: false })
-      .limit(4);
+      .limit(12);
 
     if (!data?.length) return null;
 
-    const sets = data.map(row => {
+    // Les séries de la dernière séance seulement, dans l'ordre où elles ont
+    // été faites : la série 1 reprend la série 1.
+    const derniere = data.filter(row => row.seance_id === data[0].seance_id).reverse();
+    const sets = derniere.map(row => {
       const out = {};
       fields.forEach(f => { out[f.key] = row[FIELD_DB_COLUMN[f.key]] ?? null; });
       return out;
@@ -1908,10 +1901,10 @@ export async function openExercicePicker(replaceEi = null) {
     list.innerHTML = filtered.length === 0
       ? `<p class="picker-empty">Aucun exercice trouvé</p>`
       : filtered.map(e => `
-          <button class="picker-exo-btn" data-nom="${e.nom}">
+          <button class="picker-exo-btn" data-nom="${_esc(e.nom)}">
             <div class="item-body">
-              <p class="item-title">${e.nom}</p>
-              <p class="item-subtitle">${e.groupe} • ${e.materiel}</p>
+              <p class="item-title">${_esc(e.nom)}</p>
+              <p class="item-subtitle">${_esc(e.groupe)} • ${_esc(e.materiel)}</p>
             </div>
             <span class="item-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg></span>
           </button>`).join('');
@@ -1940,7 +1933,7 @@ export async function openExercicePicker(replaceEi = null) {
           <input class="search-input" id="picker-search" placeholder="Rechercher un exercice…" type="search" autocomplete="off">
         </div>
         <div class="filter-chips" id="picker-chips" style="margin-bottom:0">
-          ${GROUPES.map((g, i) => `<div class="chip ${i === 0 ? 'active' : ''}" data-groupe="${g}">${g}</div>`).join('')}
+          ${GROUPES.map((g, i) => `<div class="chip ${i === 0 ? 'active' : ''}" data-groupe="${_esc(g)}">${_esc(g)}</div>`).join('')}
         </div>
         <div id="picker-list" class="picker-list"></div>
         <div id="picker-custom-wrap"></div>
@@ -1989,13 +1982,12 @@ export async function openExercicePicker(replaceEi = null) {
 
 async function _confirmFinish() {
   if (!_state) return;
-  const totalSets = _state.exercices.reduce((n, e) => n + e.sets.filter(s => s.done).length, 0);
+  const totalSets = _state.exercices.reduce((n, e) => n + e.sets.filter(s => s.done && isWorkingSet(s.type)).length, 0);
 
   if (!_state.exercices.length) {
     if (await confirmDialog('Aucun exercice enregistré. Annuler la séance ?', { confirmLabel: 'Annuler la séance' })) {
-      let error = null;
-      try { ({ error } = await supabase.from('seances').delete().eq('id', _state.seance.id)); } catch (e) { error = e; }
-      if (error) enqueueDelete('seances', _state.seance.id);
+      enqueueDelete('seances', _state.seance.id);
+      await _avantDelai(flushQueue());
       _reset();
     }
     return;
@@ -2009,21 +2001,23 @@ async function _confirmFinish() {
 
   // Un match saisi après coup dure ce qui a été saisi, pas le temps passé
   // dans l'appli.
-  const duree = Math.max(await _realDurationMinutes(), Math.round(sportMinutes(_state.exercices)));
+  const poidsKg = await _avantDelai(getPoidsActuel(), getPoidsConnu());
+  if (!_state) return;
+  const duree = Math.max(_realDurationMinutes(), Math.round(sportMinutes(_state.exercices)));
 
   const doneNoms = new Set(_state.exercices.filter(e => e.sets.some(s => s.done)).map(e => e.nom));
   const missingFromRoutine = (_state.routineExerciceNoms ?? []).filter(nom => !doneNoms.has(nom));
 
-  const poidsKg  = await getPoidsActuel();
   const calories = estimateCaloriesSeance(_state.exercices, duree, poidsKg);
   const muscles  = musclesTravailles(_state.exercices);
 
   // Répartition : chaque série validée compte pour les muscles ciblés de
   // son exercice — le schéma et les barres montrent où est allé l'effort.
+  // L'échauffement n'entre pas dans le bilan, comme dans les statistiques.
   const muscleCounts = new Map();
   let volume = 0;
   for (const e of _state.exercices) {
-    const done = e.sets.filter(x => x.done);
+    const done = e.sets.filter(x => x.done && isWorkingSet(x.type));
     if (!done.length) continue;
     for (const m of e.muscles ?? []) muscleCounts.set(m, (muscleCounts.get(m) ?? 0) + done.length);
     for (const x of done) volume += (Number(x.poids) || 0) * (Number(x.reps) || 0);
@@ -2039,7 +2033,7 @@ async function _confirmFinish() {
         <div class="recap-hero">
           <span class="recap-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
           <p class="recap-name">${_esc(_state.seance.nom)}</p>
-          <p class="recap-date">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <p class="recap-date">${new Date(`${_state.seance.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         </div>
 
         <div class="recap-grid">
@@ -2109,22 +2103,19 @@ async function _doFinish(duree, calories, muscles) {
     muscles_travailles: muscles.length ? muscles : null,
   };
   const records = _recordsDuJour();
-  let error = null;
-  try { ({ error } = await supabase.from('seances').update(changes).eq('id', _state.seance.id)); } catch (e) { error = e; }
-  if (error) {
-    // Hors-ligne : la fin de séance partira avec le reste de la file.
-    enqueueUpdate('seances', _state.seance.id, changes);
+  if (records.length) changes.records = records;
+
+  // En file avant toute attente : rien ne se perd si l'appli est fermée.
+  const seanceId = _state.seance.id;
+  enqueueUpdate('seances', seanceId, changes);
+  _queueProgrammeProgress();
+  await _avantDelai(Promise.all([flushQueue(), _syncRoutineProgress()]));
+
+  if (hasPending('seances', seanceId)) {
     showToast(`Séance terminée — ${duree} min. Synchro dès que le réseau revient.`, 'success', 5000);
   } else {
     showToast(`Séance terminée — ${duree} min`, 'success', 4000);
   }
-  // Records du jour : colonne facultative (seances.records). Si elle
-  // n'existe pas encore, on ignore l'erreur.
-  if (records.length) {
-    try { await supabase.from('seances').update({ records }).eq('id', _state.seance.id); } catch {}
-  }
-  await _syncRoutineProgress();
-  await _syncProgrammeProgress();
   _reset();
 }
 
@@ -2160,37 +2151,58 @@ async function _syncRoutineProgress() {
 }
 
 // Même chose pour une séance lancée depuis un programme : la séance du
-// programme garde les charges réellement faites.
-async function _syncProgrammeProgress() {
+// programme garde les charges réellement faites. Ce qui a été fait est figé
+// ici, puis reporté dans le programme tel qu'il est au moment de l'envoi :
+// la tâche passe toujours par la file, avec ou sans réseau.
+function _queueProgrammeProgress() {
   const ref = _state?.programmeRef;
   if (!ref?.id || ref.day == null || ref.coach) return;
-  try {
-    const { data: prog, error } = await supabase
-      .from('programmes').select('structure').eq('id', ref.id).single();
-    if (error || !prog) return;
-    const structure = Array.isArray(prog.structure) ? [...prog.structure] : [];
-    const jour = structure[ref.day];
-    if (!jour || typeof jour !== 'object') return;
-
-    const exercices = (jour.exercices ?? []).map(ex => {
-      const performed = _state.exercices.find(e => e.nom === ex.nom);
-      if (!performed) return ex;
-      const fields = metricFields(performed.type_metrique);
-      const series = performed.sets.map((s, i) => {
-        const base = ex.series?.[i] ?? { uid: _uid(), repos: s.repos ?? 90 };
-        const out  = { ...base, type: s.type ?? base.type };
-        fields.forEach(f => { out[f.key] = s[f.key]; });
+  const payload = {
+    programmeId: ref.id,
+    day: ref.day,
+    nom: _state.seance.nom,
+    exercices: _state.exercices.map(({ nom, type_metrique, repos_inter, sets }) => ({
+      nom, type_metrique, repos_inter,
+      sets: sets.map(s => {
+        const out = { type: s.type, repos: s.repos };
+        metricFields(type_metrique).forEach(f => { out[f.key] = s[f.key] ?? null; });
         return out;
-      });
-      return { ...ex, type_metrique: performed.type_metrique, repos_inter: performed.repos_inter, series };
-    });
-
-    structure[ref.day] = { ...jour, exercices };
-    await supabase.from('programmes').update({ structure }).eq('id', ref.id);
-  } catch {
-    // Best-effort, comme pour les routines.
-  }
+      }),
+    })),
+  };
+  enqueueTask('programme-progress', payload);
 }
+
+async function _applyProgrammeProgress({ programmeId, day, nom, exercices: faits }) {
+  const { data: prog, error } = await supabase
+    .from('programmes').select('structure').eq('id', programmeId).maybeSingle();
+  if (error) return error;
+  if (!prog) return null; // programme supprimé entre-temps : rien à reporter
+  const structure = Array.isArray(prog.structure) ? [...prog.structure] : [];
+  // Les séances du programme ont pu être réordonnées depuis.
+  const parNom = structure.findIndex(j => j?.nom === nom);
+  const idx  = structure[day]?.nom === nom || parNom === -1 ? day : parNom;
+  const jour = structure[idx];
+  if (!jour || typeof jour !== 'object') return null;
+
+  const exercices = (jour.exercices ?? []).map(ex => {
+    const performed = faits.find(e => e.nom === ex.nom);
+    if (!performed) return ex;
+    const fields = metricFields(performed.type_metrique);
+    const series = performed.sets.map((s, i) => {
+      const base = ex.series?.[i] ?? { uid: _uid(), repos: s.repos ?? 90 };
+      const out  = { ...base, type: s.type ?? base.type };
+      fields.forEach(f => { out[f.key] = s[f.key]; });
+      return out;
+    });
+    return { ...ex, type_metrique: performed.type_metrique, repos_inter: performed.repos_inter, series };
+  });
+
+  structure[idx] = { ...jour, exercices };
+  const { error: errMaj } = await supabase.from('programmes').update({ structure }).eq('id', programmeId);
+  return errMaj ?? null;
+}
+registerTask('programme-progress', _applyProgrammeProgress);
 
 function _reset() {
   _focusBlockIdx = null;

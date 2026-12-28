@@ -220,11 +220,9 @@ create index if not exists idx_push_pending_due on push_pending(deliver_at) wher
 -- ── Tâche planifiée : déclenche l'envoi des notifications dues ─────────
 -- pg_cron ne descend pas sous la minute ; la fonction send-due-notifications
 -- boucle elle-même toutes les ~1s pendant ~55s pour une précision correcte.
--- La clé "anon" suffit ici (déjà publique, cf. js/config.js) : elle ne fait
--- que passer la vérification JWT de la passerelle Edge Functions. La
--- fonction utilise elle-même SUPABASE_SERVICE_ROLE_KEY pour ses accès BDD
--- privilégiés — cette variable est injectée automatiquement par Supabase,
--- pas besoin de la stocker nulle part (Vault ou autre).
+-- La clé publique passe la vérification JWT de la passerelle ; la fonction
+-- exige en plus le secret « cron_secret » (Vault), à créer AVANT d'exécuter
+-- ce bloc : voir supabase/migrations/20261228_push_secret_cron.sql.
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
@@ -236,7 +234,8 @@ select cron.schedule(
     url := 'https://ytkrjraoqmroankhidip.supabase.co/functions/v1/send-due-notifications',
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
-      'Authorization', 'Bearer sb_publishable_bBM2IhLy67iX7-e-n6SaFg__WDrReHj'
+      'Authorization', 'Bearer sb_publishable_bBM2IhLy67iX7-e-n6SaFg__WDrReHj',
+      'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')
     )
   );
   $$
@@ -253,3 +252,12 @@ alter table public.seances add column if not exists records jsonb;
 
 -- Espace coach : détail d'une séance d'un membre (seance_membre). Voir
 -- supabase/migrations/20261017_coaching_detail_seance.sql (relançable).
+
+-- Purge nocturne de push_pending. Voir
+-- supabase/migrations/20261228_push_purge.sql (relançable).
+
+-- Règles d'accès plus rapides et index manquants. Voir
+-- supabase/migrations/20261228_rls_index.sql (relançable).
+
+-- Une série appartient à une séance de son propriétaire. Voir
+-- supabase/migrations/20261228_series_seance_proprietaire.sql (relançable).

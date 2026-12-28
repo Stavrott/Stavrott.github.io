@@ -83,6 +83,11 @@ export async function resetPassword(email) {
   if (error) throw error;
 }
 
+export async function updatePassword(password) {
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw error;
+}
+
 // ── Déconnexion ──────────────────────────────────────────────────────
 
 export async function signOut() {

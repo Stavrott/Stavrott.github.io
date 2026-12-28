@@ -1,7 +1,7 @@
 import { currentUser, getUserPrenom } from '../js/auth.js';
 import { supabase }  from '../js/supabase.js';
 import { navigate }  from '../js/router.js';
-import { showToast, todayStr, confirmDialog } from '../js/utils.js';
+import { showToast, todayStr, confirmDialog, escapeHtml, lsGet, lsSet } from '../js/utils.js';
 
 const OBJECTIFS = [
   { value: 'hypertrophie', label: 'Prise de masse',    desc: 'Développer la masse musculaire' },
@@ -54,15 +54,22 @@ function labelOf(list, value) {
 
 // ── Export pour le drawer ──────────────────────────────────────────────
 
+// Dernier poids lu sur cet appareil, pour estimer les calories sans réseau.
+const _poidsKey = () => `forme_poids_${currentUser?.id ?? 'anon'}`;
+export const getPoidsConnu = () => lsGet(_poidsKey());
+
 export async function getPoidsActuel() {
   try {
-    const [{ data: hist }, { data: profil }] = await Promise.all([
+    const [{ data: hist, error: e1 }, { data: profil, error: e2 }] = await Promise.all([
       supabase.from('historique_poids').select('poids_kg').eq('user_id', currentUser.id)
         .order('date', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('profils').select('poids_kg').eq('user_id', currentUser.id).maybeSingle(),
     ]);
-    return hist?.poids_kg ?? profil?.poids_kg ?? null;
-  } catch { return null; }
+    if (e1 || e2) return getPoidsConnu();
+    const poids = hist?.poids_kg ?? profil?.poids_kg ?? null;
+    lsSet(_poidsKey(), poids);
+    return poids;
+  } catch { return getPoidsConnu(); }
 }
 
 // Données nécessaires au calcul IMC / métabolisme (page Nutrition).
@@ -152,10 +159,10 @@ function _render(section, profil, histPoids) {
     <div style="display:flex;flex-direction:column;align-items:center;gap:var(--space-3);margin-bottom:var(--space-6)">
       <div style="width:72px;height:72px;border-radius:var(--radius-full);background:transparent;border:1.5px solid var(--color-primary);
         display:flex;align-items:center;justify-content:center;color:var(--color-primary);font-weight:900;
-        font-size:2rem">${initial}</div>
+        font-size:2rem">${escapeHtml(initial)}</div>
       <div style="text-align:center">
-        <h2 style="font-weight:900;font-size:var(--font-size-xl)">${prenom}</h2>
-        <p style="color:var(--text-muted);font-size:var(--font-size-sm)">${currentUser.email}</p>
+        <h2 style="font-weight:900;font-size:var(--font-size-xl)">${escapeHtml(prenom)}</h2>
+        <p style="color:var(--text-muted);font-size:var(--font-size-sm)">${escapeHtml(currentUser.email)}</p>
       </div>
     </div>
 
@@ -567,8 +574,9 @@ function _openPoidsModal(isUpdate, section) {
 async function _deletePoids(date, section) {
   if (!await confirmDialog('Supprimer cette mesure ?')) return;
   try {
-    await supabase.from('historique_poids').delete()
+    const { error } = await supabase.from('historique_poids').delete()
       .eq('user_id', currentUser.id).eq('date', date);
+    if (error) throw error;
     showToast('Mesure supprimée', 'success');
     await _reload(section);
   } catch { showToast('Erreur', 'error'); }

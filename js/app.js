@@ -1,7 +1,7 @@
-import { initAuth, signIn, signUp, signOut, resetPassword, getUserPrenom, currentUser } from './auth.js';
+import { initAuth, signIn, signUp, signOut, resetPassword, updatePassword, getUserPrenom, currentUser } from './auth.js';
 import { initRouter, registerPage, navigate } from './router.js';
-import { showToast, lsGet, lsSet, openModal, closeModal, localDateStr } from './utils.js';
-import { exportAllData as exportData, importAllData } from './supabase.js';
+import { showToast, lsGet, lsSet, lsRemove, openModal, closeModal, localDateStr } from './utils.js';
+import { exportAllData as exportData, importAllData, isRecoveryLink, linkError } from './supabase.js';
 import { getProfilSummary } from '../pages/profil.js';
 
 import { loadHome }        from '../pages/home.js';
@@ -16,6 +16,8 @@ import { initOnboarding, checkOnboardingDone, resetOnboardingDone } from '../pag
 import { openQuickLaunchModal } from './quick-launch.js';
 import { initActiveBar }        from './active-bar.js';
 import { initSyncQueue }        from './sync-queue.js';
+import { removePushSubscription } from './push.js';
+import { initSyncFailures }     from './sync-failures.js';
 import { initReminders }        from './reminders.js';
 import { capturePendingCode, hasPendingCode } from './coaching.js';
 import { hasActiveSeance }      from '../pages/seance-active.js';
@@ -170,9 +172,19 @@ function _authErrFr(msg = '') {
   if (msg.includes('Password should be at least'))  return 'Le mot de passe doit contenir au moins 6 caractères.';
   if (msg.includes('Unable to validate email'))     return 'Adresse e-mail invalide.';
   if (msg.includes('signup is disabled'))           return 'Les inscriptions sont désactivées.';
+  if (msg.includes('should be different'))          return 'Choisissez un mot de passe différent de l\'ancien.';
   if (msg.includes('rate limit'))                   return 'Trop de tentatives. Réessayez dans quelques minutes.';
   return msg;
 }
+
+// Lien « mot de passe oublié » : on demande le nouveau mot de passe avant
+// d'ouvrir l'appli.
+// Mémorisé jusqu'au bout : le lien ne sert qu'une fois, un rechargement de
+// la page ne doit pas faire sauter cette étape.
+let _recovering = isRecoveryLink || lsGet('recuperation') === true;
+if (isRecoveryLink) lsSet('recuperation', true);
+function _endRecovery() { _recovering = false; lsRemove('recuperation'); }
+let _showNewPassword = () => {};
 
 function initAuthUI() {
   const authScreen = document.getElementById('auth-screen');
@@ -180,6 +192,7 @@ function initAuthUI() {
   const loginForm  = document.getElementById('login-form');
   const regForm    = document.getElementById('register-form');
   const resetForm  = document.getElementById('reset-form');
+  const newForm    = document.getElementById('newpass-form');
   const errorEl    = document.getElementById('auth-error');
   const successEl  = document.getElementById('auth-success');
 
@@ -191,6 +204,8 @@ function initAuthUI() {
     loginForm.classList.toggle('hidden', view !== 'login');
     regForm.classList.toggle('hidden',   view !== 'register');
     resetForm?.classList.toggle('hidden', view !== 'reset');
+    newForm?.classList.toggle('hidden', view !== 'newpass');
+    authScreen.querySelector('.auth-tabs')?.classList.toggle('hidden', view === 'newpass');
     // Mettre à jour les onglets
     tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === view));
     clearMsgs();
@@ -232,13 +247,13 @@ function initAuthUI() {
     btn.textContent = 'Création…';
     try {
       await signUp(email, password, prenom);
-      showSuccess(`Compte créé ! Un e-mail de confirmation a été envoyé à ${email}. Cliquez sur le lien pour activer votre compte.`);
       showView('login');
+      showSuccess(`Compte créé ! Un e-mail de confirmation a été envoyé à ${email}. Cliquez sur le lien pour activer votre compte.`);
     } catch (err) {
       showError(err.message);
     } finally {
       btn.disabled   = false;
-      btn.textContent = "S'inscrire";
+      btn.textContent = 'Créer mon compte';
     }
   });
 
@@ -256,8 +271,8 @@ function initAuthUI() {
     btn.textContent = 'Envoi…';
     try {
       await resetPassword(email);
-      showSuccess(`Lien de réinitialisation envoyé à ${email}. Vérifiez votre boîte mail.`);
       showView('login');
+      showSuccess(`Lien de réinitialisation envoyé à ${email}. Vérifiez votre boîte mail.`);
     } catch (err) {
       showError(err.message);
     } finally {
@@ -265,6 +280,44 @@ function initAuthUI() {
       btn.textContent = 'Envoyer le lien';
     }
   });
+
+  // Nouveau mot de passe — affiché à l'arrivée par le lien reçu par e-mail
+  newForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearMsgs();
+    const password = document.getElementById('newpass-password').value;
+    if (password !== document.getElementById('newpass-confirm').value) {
+      showError('Les deux mots de passe sont différents.');
+      return;
+    }
+    const btn = newForm.querySelector('button[type=submit]');
+    btn.disabled = true;
+    btn.textContent = 'Enregistrement…';
+    try {
+      await updatePassword(password);
+      _endRecovery();
+      showToast('Mot de passe modifié', 'success');
+      _onLoggedIn(currentUser);
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Enregistrer';
+    }
+  });
+
+  document.getElementById('btn-newpass-later')?.addEventListener('click', () => {
+    _endRecovery();
+    _onLoggedIn(currentUser);
+  });
+
+  _showNewPassword = () => {
+    // Appelé à chaque évènement de session : ne pas vider le formulaire.
+    authScreen.classList.remove('hidden');
+    if (newForm?.classList.contains('hidden')) showView('newpass');
+  };
+
+  if (linkError) showError('Ce lien est invalide ou a expiré. Demandez-en un nouveau.');
 }
 
 // ── Drawer utilisateur ────────────────────────────────────────────────
@@ -308,6 +361,7 @@ function initUserDrawer() {
   // Déconnexion
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
     drawer.classList.add('hidden');
+    await removePushSubscription();
     await signOut();
   });
 
@@ -373,6 +427,7 @@ function showAuth() {
   // précédent (bouton resté sur « Connexion… », appli déjà initialisée qui
   // ne se réaffichait plus à la connexion suivante).
   if (_appInitialized) { location.reload(); return; }
+  _endRecovery();
   document.getElementById('auth-screen').classList.remove('hidden');
   document.getElementById('onboarding-screen').classList.add('hidden');
   document.getElementById('main-app').classList.add('hidden');
@@ -389,6 +444,7 @@ function _launchApp() {
   initRouter();
   initQuickLaunchLongPress();
   initActiveBar();
+  initSyncFailures();
   initSyncQueue();
   initReminders();
   // Arrivée par un lien d'invitation coach : l'onglet Coaching propose
@@ -437,6 +493,7 @@ function _onLoggedIn(user) {
     document.getElementById('auth-screen').classList.add('hidden');
     return;
   }
+  if (_recovering) { _showNewPassword(); return; }
 
   if (sessionStorage.getItem('force_onboarding') === '1') {
     sessionStorage.removeItem('force_onboarding');
@@ -455,9 +512,10 @@ function _onLoggedIn(user) {
 
 // Nouvelle version de l'appli installée : on recharge pour l'utiliser,
 // mais jamais en pleine séance ni sur une fenêtre ouverte (récap de fin,
-// saisie en cours) — on attend que l'utilisateur ait fini.
+// saisie en cours) ni pendant le choix d'un nouveau mot de passe (le lien
+// reçu ne sert qu'une fois) — on attend que l'utilisateur ait fini.
 function _reloadWhenIdle() {
-  const idle = () => !hasActiveSeance()
+  const idle = () => !hasActiveSeance() && !_recovering
     && document.getElementById('modal-overlay')?.classList.contains('hidden') !== false;
   if (idle()) { window.location.reload(); return; }
   const id = setInterval(() => {

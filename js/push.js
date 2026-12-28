@@ -65,6 +65,22 @@ export async function ensurePushSubscription() {
   }
 }
 
+// À la déconnexion : l'appareil ne doit plus recevoir les notifications de
+// ce compte, et le compte suivant doit pouvoir s'abonner à son tour.
+export async function removePushSubscription() {
+  _subscribed = false;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return;
+    await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+    await sub.unsubscribe();
+  } catch (e) {
+    _warn('échec désabonnement', e);
+  }
+}
+
 async function _invoke(method, body) {
   try {
     const { data, error } = await supabase.functions.invoke('schedule-notification', { method, body });

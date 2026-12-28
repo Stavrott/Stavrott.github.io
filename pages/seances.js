@@ -6,6 +6,7 @@ import { bodyMapHTML, highlightMuscles, groupsFromMuscleNames } from '../js/body
 import { SET_TYPES, setTypeOf, isWorkingRow, setTypeClass, setTypeLabel } from '../js/set-types.js';
 import { formatDuree } from '../js/metrics.js';
 import { fetchAll } from '../js/perf.js';
+import { hasPending } from '../js/sync-queue.js';
 
 // ── Chargement de la page ─────────────────────────────────────────────
 
@@ -161,6 +162,8 @@ async function _repairIncompleteSessions() {
     let count = 0;
 
     for (const { id } of incomplete) {
+      // Terminée, mais pas encore synchronisée : ses vraies valeurs arrivent.
+      if (hasPending('seances', id)) continue;
       const fixed = await _recomputeFromSeries(id, ctx);
       if (!fixed) continue;
 
@@ -211,17 +214,14 @@ async function _repairAberrantSessions() {
 
     if (!corrections.length) return 0;
 
-    const lignes = corrections.map(({ seance, fixed }) =>
-      `<li style="margin-top:4px">${escapeHtml(seance.nom || 'Séance')} — ${formatDate(seance.date)} :
-       <b>${formatDuration(seance.duree_minutes)}</b> → <b>${formatDuration(fixed.dureeMinutes)}</b></li>`
-    ).join('');
-
+    const pluriel = corrections.length > 1;
     const ok = await confirmDialog(
-      `${corrections.length} séance${corrections.length > 1 ? 's ont' : ' a'} une durée incohérente,
-       probablement à cause d'une coupure de l'appli en cours de séance.
-       Recalculer depuis l'horodatage réel des séries ?
-       <ul style="margin-top:8px;padding-left:18px">${lignes}</ul>`,
-      { title: 'Durées incohérentes', confirmLabel: 'Corriger', cancelLabel: 'Laisser tel quel', danger: false }
+      `${corrections.length} séance${pluriel ? 's ont' : ' a'} une durée incohérente, probablement à cause d'une coupure de l'appli en cours de séance. Recalculer depuis l'horodatage réel des séries ?`,
+      {
+        title: 'Durées incohérentes', confirmLabel: 'Corriger', cancelLabel: 'Laisser tel quel', danger: false,
+        items: corrections.map(({ seance, fixed }) =>
+          `${seance.nom || 'Séance'} — ${formatDate(seance.date)} : ${formatDuration(seance.duree_minutes)} → ${formatDuration(fixed.dureeMinutes)}`),
+      }
     );
     if (!ok) return 0;
 
@@ -289,14 +289,14 @@ async function _loadList(section, filter) {
 
 function _seanceItem(s) {
   return `
-    <div class="list-item clickable" data-seance-id="${s.id}" data-seance-nom="${s.nom}">
+    <div class="list-item clickable" data-seance-id="${s.id}" data-seance-nom="${escapeHtml(s.nom)}">
       <div class="item-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 16 9"/>
         </svg>
       </div>
       <div class="item-body">
-        <p class="item-title">${s.nom}</p>
+        <p class="item-title">${escapeHtml(s.nom)}</p>
         <p class="item-subtitle">${formatDate(s.date, { weekday: 'long', year: true })}</p>
       </div>
       <div class="item-meta">
@@ -304,7 +304,7 @@ function _seanceItem(s) {
           ? `<p class="item-meta-primary">${formatDuration(s.duree_minutes)}</p>`
           : `<p class="item-meta-secondary">—</p>`}
       </div>
-      <button class="icon-btn" data-del-seance="${s.id}" data-del-nom="${s.nom}"
+      <button class="icon-btn" data-del-seance="${s.id}" data-del-nom="${escapeHtml(s.nom)}"
         aria-label="Supprimer" style="color:var(--color-error);flex-shrink:0">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>
@@ -461,9 +461,9 @@ function _openDaySessionsPicker(dateStr, sessions, section) {
     title: dateLabel,
     body: `<div style="display:flex;flex-direction:column;gap:var(--space-2)">
       ${sessions.map(s => `
-        <button class="list-item clickable" data-pick-id="${s.id}" data-pick-nom="${s.nom}" style="width:100%;text-align:left">
+        <button class="list-item clickable" data-pick-id="${s.id}" data-pick-nom="${escapeHtml(s.nom)}" style="width:100%;text-align:left">
           <div class="item-body">
-            <p class="item-title">${s.nom}</p>
+            <p class="item-title">${escapeHtml(s.nom)}</p>
             ${s.duree_minutes ? `<p class="item-subtitle">${formatDuration(s.duree_minutes)}</p>` : ''}
           </div>
           <span class="item-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg></span>
@@ -583,7 +583,7 @@ function _openNewSeanceModal(section) {
         <div class="form-group">
           <label class="form-label">Date</label>
           <input class="form-input" id="new-seance-date" type="date"
-            value="${localDateStr(today)}">
+            value="${localDateStr(today)}" max="${localDateStr(today)}">
         </div>
       </div>`,
     footer: `
@@ -600,10 +600,12 @@ function _openNewSeanceModal(section) {
   document.getElementById('btn-start-new')?.addEventListener('click', async () => {
     const nom = document.getElementById('new-seance-nom')?.value.trim();
     if (!nom) { showToast('Entrez un nom de séance', 'warning'); return; }
+    const date = document.getElementById('new-seance-date')?.value || localDateStr();
+    if (date > localDateStr()) { showToast('La date ne peut pas être dans le futur', 'warning'); return; }
     closeModal();
     showLoading();
     try {
-      await startSeance(nom, section, () => loadSeances(section));
+      await startSeance(nom, section, () => loadSeances(section), date);
     } catch {
       showToast('Erreur lors du démarrage de la séance', 'error');
     } finally {
@@ -664,7 +666,7 @@ export function seanceDetailHTML(series, seance) {
     if (!acc[s.exercice_nom]) acc[s.exercice_nom] = [];
     acc[s.exercice_nom].push(s);
     return acc;
-  }, {});
+  }, Object.create(null));
 
   // Les compteurs ne retiennent que le travail effectif ; l'échauffement
   // reste visible dans le détail, simplement il ne gonfle pas le bilan.

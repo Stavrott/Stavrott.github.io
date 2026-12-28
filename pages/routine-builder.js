@@ -2,11 +2,15 @@ import { showToast, confirmDialog } from '../js/utils.js';
 import { getAllExercices, openCreateExerciceModal } from './exercices.js';
 import { fetchExerciseImage }  from '../js/exercisedb.js';
 import { metricFields, parseFieldValue, defaultFieldValue, DEFAULT_METRIC_TYPE, formatFieldValue, fieldInputAttrs } from '../js/metrics.js';
+import { setTypeOf } from '../js/set-types.js';
 
 const DEFAULT_REPOS_SERIE = 90;
 const DEFAULT_REPOS_INTER = 120;
 
 const _uid = () => Math.random().toString(36).slice(2, 10);
+// Un programme copié depuis un coach contient ses identifiants : on ne
+// garde que ceux qui ont la forme attendue (ils servent d'attributs HTML).
+const _safeUid = u => (/^[\w-]{1,40}$/.test(u ?? '') ? u : _uid());
 const _esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 
 let _state  = null;
@@ -29,7 +33,7 @@ export function openRoutineBuilder(routine, onSave) {
 function _normalizeExo(ex) {
   const type_metrique = ex.type_metrique || DEFAULT_METRIC_TYPE;
   return {
-    uid:           ex.uid || _uid(),
+    uid:           _safeUid(ex.uid),
     nom:           ex.nom || '',
     type_metrique,
     repos_inter:   ex.repos_inter !== undefined ? ex.repos_inter : DEFAULT_REPOS_INTER,
@@ -39,7 +43,10 @@ function _normalizeExo(ex) {
 }
 
 function _normalizeSerie(s, type_metrique) {
-  const out = { uid: s.uid || _uid(), repos: s.repos ?? DEFAULT_REPOS_SERIE, fait: s.fait ?? false };
+  const out = { uid: _safeUid(s.uid), repos: s.repos ?? DEFAULT_REPOS_SERIE, fait: s.fait ?? false };
+  // Le type (échauffement, dégressive…) ne se règle pas ici, mais doit
+  // survivre à une modification de la séance.
+  if (s.type) out.type = setTypeOf(s.type);
   metricFields(type_metrique).forEach(f => { out[f.key] = defaultFieldValue(f, s); });
   return out;
 }
@@ -202,11 +209,11 @@ function _serieHTML(s, exUid, type_metrique) {
       ${metricFields(type_metrique).map(f => `
         <input class="form-input rb-field" data-field="${f.key}" data-sid="${s.uid}" data-exo="${exUid}"
           ${fieldInputAttrs(f)}
-          value="${formatFieldValue(f, s[f.key])}" placeholder="—"
+          value="${_esc(formatFieldValue(f, s[f.key]))}" placeholder="—"
           style="text-align:center;padding:5px 2px;font-size:.88rem;font-weight:600;min-width:0">`).join('')}
       <button class="rb-repos-btn chip" data-sid="${s.uid}" data-exo="${exUid}"
         style="font-size:11px;font-weight:700;padding:4px 0;width:100%;justify-content:center">
-        ${s.repos??DEFAULT_REPOS_SERIE}s
+        ${_esc(s.repos ?? DEFAULT_REPOS_SERIE)}s
       </button>
       <button class="rb-del-serie icon-btn" data-sid="${s.uid}" data-exo="${exUid}"
         style="width:20px;height:20px;color:var(--text-muted)">
@@ -228,7 +235,7 @@ function _sepHTML(ex) {
              style="font-size:11px;padding:2px 8px;background:transparent;
                border-color:var(--border);color:var(--text-muted)">Retirer</button>`
         : `<button class="rb-repos-inter chip" data-uid="${ex.uid}"
-             style="font-size:11px;font-weight:700;padding:3px 10px">⏱ ${ex.repos_inter}s</button>
+             style="font-size:11px;font-weight:700;padding:3px 10px">⏱ ${_esc(ex.repos_inter)}s</button>
            <button class="rb-add-sup chip" data-uid="${ex.uid}"
              style="font-size:11px;font-weight:700;padding:3px 10px;
                border-color:var(--color-primary);color:var(--color-primary)">⚡ Superset</button>`}
@@ -439,7 +446,7 @@ function _reposPopup(anchor, current, onConfirm, isInter = false) {
     </div>
     <div style="display:flex;gap:8px;align-items:center">
       <input class="form-input" id="rp-inp" type="number" min="0" max="600"
-        value="${current}" style="flex:1;text-align:center;font-weight:700" inputmode="numeric">
+        value="${_esc(current)}" style="flex:1;text-align:center;font-weight:700" inputmode="numeric">
       <span style="color:var(--text-muted)">s</span>
       <button class="btn btn-primary btn-sm" id="rp-ok">OK</button>
     </div>`;
@@ -473,7 +480,7 @@ function _replaceExo(uid, nom, type_metrique) {
   ex.type_metrique = newType;
   // Garde le nombre de séries et les repos déjà réglés (et la place dans le
   // superset le cas échéant) — seuls le nom et les champs de saisie changent.
-  ex.series = ex.series.map(s => _normalizeSerie({ uid: s.uid, repos: s.repos, fait: false }, newType));
+  ex.series = ex.series.map(s => _normalizeSerie({ uid: s.uid, repos: s.repos, type: s.type, fait: false }, newType));
 }
 
 async function _pickExo(replaceUid = null) {
@@ -520,7 +527,7 @@ async function _pickExo(replaceUid = null) {
           <input class="search-input" id="rp-search" placeholder="Rechercher…" type="search" autocomplete="off">
         </div>
         <div class="filter-chips" id="rp-groups" style="margin:0;padding-bottom:4px">
-          ${GROUPES.map((g, i) => `<div class="chip ${i===0?'active':''}" data-g="${g}">${g}</div>`).join('')}
+          ${GROUPES.map((g, i) => `<div class="chip ${i===0?'active':''}" data-g="${_esc(g)}">${_esc(g)}</div>`).join('')}
         </div>
       </div>
 
@@ -585,8 +592,8 @@ async function _pickExo(replaceUid = null) {
               </svg>
             </div>
             <div class="item-body">
-              <p class="item-title">${e.nom}</p>
-              <p class="item-subtitle">${e.groupe} · ${e.materiel}</p>
+              <p class="item-title">${_esc(e.nom)}</p>
+              <p class="item-subtitle">${_esc(e.groupe)} · ${_esc(e.materiel)}</p>
             </div>
           </button>`).join('')
       : `<p style="color:var(--text-muted);text-align:center;padding:24px">Aucun résultat</p>`;

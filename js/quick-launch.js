@@ -4,7 +4,7 @@
 // lançable en un tap. Les programmes assignés par un coach passent en tête.
 import { navigate }      from './router.js';
 import { openModal, closeModal, escapeHtml } from './utils.js';
-import { fetchProgrammes, lancerSeanceProgramme, normalizeJour } from '../pages/programmes.js';
+import { fetchProgrammes, lancerSeanceProgramme, normalizeStructure } from '../pages/programmes.js';
 import { fetchProgrammesAssignes } from './coaching.js';
 
 const _SVG_PLUS = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
@@ -27,7 +27,7 @@ export async function openQuickLaunchModal() {
       fetchProgrammesAssignes().catch(() => []),
     ]);
     const programmes = [
-      ...assignes.map(p => ({ ...p, structure: (p.structure ?? []).map(normalizeJour) })),
+      ...assignes.map(p => ({ ...p, structure: normalizeStructure(p.structure) })),
       ...mine,
     ];
     const todayIdx = (new Date().getDay() + 6) % 7; // 0 = lundi

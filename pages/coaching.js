@@ -14,7 +14,7 @@ import {
   fetchAssignations, assignerProgramme, retirerAssignation, retirerMembre,
   isCoachingMissing, coachingErrorMessage, takePendingCode,
 } from '../js/coaching.js';
-import { fetchProgrammes, lancerSeanceProgramme, normalizeJour } from './programmes.js';
+import { fetchProgrammes, lancerSeanceProgramme, normalizeStructure } from './programmes.js';
 import { openRoutineView } from './routine-view.js';
 import { seanceDetailHTML, highlightSeanceDetail } from './seances.js';
 
@@ -46,7 +46,7 @@ export async function renderCoaching(content) {
   }
   if (_content !== content || !content.isConnected) return;
 
-  _coachProgs = progs.map(p => ({ ...p, structure: (p.structure ?? []).map(normalizeJour) }));
+  _coachProgs = progs.map(p => ({ ...p, structure: normalizeStructure(p.structure) }));
 
   content.innerHTML = `
     <div class="page-section">
@@ -372,13 +372,14 @@ async function _openMembre(membreId) {
               `${s.nb_series} série${s.nb_series > 1 ? 's' : ''}`,
               Number(s.volume) > 0 ? formatKg(Number(s.volume)) : null,
             ].filter(Boolean).join(' · ');
+            const nbRecords = Array.isArray(s.records) ? s.records.length : 0;
             const tag = progById.has(s.programme_id) && assignesIds.has(s.programme_id)
               ? `<span class="coach-tag" style="margin:0 0 4px">${escapeHtml(progById.get(s.programme_id).nom)}</span>` : '';
             return `
               <button class="list-item clickable" data-seance="${s.id}" style="width:100%;text-align:left;background:var(--surface-2);align-items:flex-start">
                 <span class="item-body">
                   ${tag}
-                  <span class="item-title" style="display:block">${escapeHtml(s.nom)}${s.records?.length ? ` <span class="coach-pr">${s.records.length} record${s.records.length > 1 ? 's' : ''}</span>` : ''}</span>
+                  <span class="item-title" style="display:block">${escapeHtml(s.nom)}${nbRecords ? ` <span class="coach-pr">${nbRecords} record${nbRecords > 1 ? 's' : ''}</span>` : ''}</span>
                   <span class="item-subtitle" style="display:block">${meta}</span>
                   ${s.exercices?.length ? `<span class="item-subtitle" style="display:block;margin-top:2px">${s.exercices.map(escapeHtml).join(', ')}</span>` : ''}
                 </span>

@@ -119,7 +119,7 @@ export function openRoutineView(routine, { onEdit, onStart } = {}) {
         </div>
         ${muscles.length ? `
         <p style="font-size:.78rem;color:var(--text-muted);margin-top:8px;line-height:1.6">
-          ${muscles.join(' · ')}
+          ${muscles.map(_esc).join(' · ')}
         </p>` : ''}` : `
         <p style="text-align:center;color:var(--text-muted);font-size:.85rem;padding:8px 0">
           Ajoutez des exercices pour voir la cartographie
@@ -193,7 +193,7 @@ function _renderExoList(exercices) {
             <p style="font-size:.75rem;color:var(--text-muted);margin-top:1px">
               ${nbS} série${nbS !== 1 ? 's' : ''}
               ${vol ? ` · ${_fmtVol(vol)} théoriques` : ''}
-              ${groupe ? ` · ${groupe}` : ''}
+              ${groupe ? ` · ${_esc(groupe)}` : ''}
             </p>
           </div>
         </div>
@@ -206,10 +206,10 @@ function _renderExoList(exercices) {
           ${(ex.series ?? []).map(s => `
             ${metricFields(ex.type_metrique).map(f => `
             <p style="text-align:center;font-size:.82rem;font-weight:600;padding:2px 0">
-              ${s[f.key] != null && s[f.key] !== '' ? formatFieldValue(f, s[f.key]) : '—'}
+              ${s[f.key] != null && s[f.key] !== '' ? _esc(formatFieldValue(f, s[f.key])) : '—'}
             </p>`).join('')}
             <p style="text-align:center;font-size:.82rem;font-weight:600;padding:2px 0;color:var(--text-muted)">
-              ${s.repos ?? 90}s
+              ${_esc(s.repos ?? 90)}s
             </p>`).join('')}
         </div>` : ''}
       </div>
