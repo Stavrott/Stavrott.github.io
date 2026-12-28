@@ -16,7 +16,7 @@ import {
 } from '../js/coaching.js';
 import { fetchProgrammes, lancerSeanceProgramme, normalizeStructure } from './programmes.js';
 import { openRoutineView } from './routine-view.js';
-import { seanceDetailHTML, highlightSeanceDetail } from './seances.js';
+import { seanceDetailHTML } from './seances.js';
 
 const _SVG_PLAY  = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>`;
 const _SVG_PLUS  = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
@@ -471,7 +471,6 @@ async function _openSeanceMembre(membre, seanceId) {
     ${series.length
       ? seanceDetailHTML(series, seance)
       : '<p class="coach-hint" style="text-align:center;padding:var(--space-6)">Aucune série enregistrée.</p>'}`;
-  highlightSeanceDetail(body, seance);
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────

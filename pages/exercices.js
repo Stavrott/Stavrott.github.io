@@ -4,7 +4,7 @@ import { debounce, openModal, closeModal, showToast, showLoading, hideLoading, e
          calc1RM, formatDate, todayStr, lsGet, lsSet, svgLineChart, confirmDialog } from '../js/utils.js';
 import { fetchAll, sessionsOf, summarize, fmtNum, fmtDuree, fmtShortDate, lineChartHTML } from '../js/perf.js';
 import { fetchExerciseImage, fetchExerciseImages } from '../js/exercisedb.js';
-import { bodyMapHTML, highlightMuscles, groupsFromMuscleNames } from '../js/body-map.js';
+import { silhouetteHTML, corpsAToucherHTML, muscleTouche, toucheMuscle, zonesDuGroupe, MUSCLES_A_TOUCHER } from '../js/body-map.js';
 import { METRIC_TYPES, DEFAULT_METRIC_TYPE } from '../js/metrics.js';
 import { EXERCICES_PLUS } from '../js/exercices-plus.js';
 
@@ -309,6 +309,8 @@ export const EXERCICES = [
   ...EXERCICES_PLUS.map(({ img, met, ...exo }) => exo),
 ];
 
+// Groupes que l'on ne cherche pas en touchant un muscle.
+const _SANS_MUSCLE = new Set(['Échauffement', 'Cardio', 'Sports']);
 const GROUPES_BASE = [...new Set(EXERCICES.map(e => e.groupe))];
 
 // ── Chargement des exercices custom (Supabase) ────────────────────────
@@ -372,52 +374,76 @@ async function _renderTous() {
       <input class="search-input" id="exo-search" placeholder="Rechercher un exercice…" type="search" autocomplete="off">
     </div>
     <div class="filter-chips" id="filter-chips">
-      <div class="chip active" data-groupe="Tous">Tous</div>
-      ${GROUPES_BASE.map(g => `<div class="chip" data-groupe="${g}">${g}</div>`).join('')}
+      ${['Tous', ...GROUPES_BASE].map(g => `<button class="chip ${g === 'Tous' ? 'active' : ''}" data-groupe="${g}">${g}</button>`).join('')}
     </div>
+    <div id="exo-corps"></div>
+    <div class="exo-resultat" aria-live="polite"><h2 id="exo-titre"></h2><button class="lien" id="exo-tout" hidden>Tout voir</button></div>
     <div id="exo-list" class="item-list"></div>`;
 
   const custom = await _loadCustom();
   _allExos = [...EXERCICES, ...custom];
 
-  let activeGroupe = 'Tous';
-  let searchTerm   = '';
+  // Un seul filtre à la fois : un muscle touché, ou un groupe. La recherche
+  // s'ajoute au filtre et laisse la place du corps aux résultats.
+  let groupe = 'Tous';
+  let muscle = null;
+  let searchTerm = '';
+
+  const list  = content.querySelector('#exo-list');
+  const corps = content.querySelector('#exo-corps');
+
+  const dessinerCorps = () => {
+    corps.hidden = !!searchTerm;
+    corps.innerHTML = corpsAToucherHTML(muscle ? MUSCLES_A_TOUCHER[muscle] : zonesDuGroupe(groupe));
+    content.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', !muscle && c.dataset.groupe === groupe));
+  };
 
   const render = () => {
-    const filtered = _allExos.filter(e => {
-      const matchG = activeGroupe === 'Tous' || e.groupe === activeGroupe;
-      const q      = searchTerm;
-      const matchS = !q || e.nom.toLowerCase().includes(q)
-                       || (e.muscles ?? []).some(m => m.toLowerCase().includes(q));
-      return matchG && matchS;
+    const rang = e => (e.muscles ?? []).findIndex(m => toucheMuscle(m, muscle));
+    let filtered = _allExos.filter(e => {
+      if (muscle ? _SANS_MUSCLE.has(e.groupe) || rang(e) < 0 : groupe !== 'Tous' && e.groupe !== groupe) return false;
+      return !searchTerm || e.nom.toLowerCase().includes(searchTerm)
+        || (e.muscles ?? []).some(m => m.toLowerCase().includes(searchTerm));
     });
+    // Muscle touché : d'abord les exercices dont c'est la cible principale.
+    if (muscle) filtered = filtered.map(e => [rang(e), e]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
 
-    const list = content.querySelector('#exo-list');
-    if (!filtered.length) {
-      list.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-8);font-size:var(--font-size-sm)">Aucun exercice trouvé</p>`;
+    const n = filtered.length;
+    const filtre = muscle ?? (groupe !== 'Tous' ? groupe : null);
+    content.querySelector('#exo-titre').textContent = filtre || searchTerm
+      ? `${filtre ? `${filtre} : ` : ''}${n} exercice${n > 1 ? 's' : ''}` : 'Touche un muscle.';
+    content.querySelector('#exo-tout').hidden = !filtre;
+
+    if (!n) {
+      list.innerHTML = `<p class="stats-empty">Aucun exercice trouvé. Tu peux créer le tien dans « Mes exercices ».</p>`;
       return;
     }
-    list.innerHTML = filtered.map((e, i) => _exoItem(e, i, filtered)).join('');
+    list.innerHTML = filtered.map((e, i) => _exoItem(e, i)).join('');
     list.querySelectorAll('[data-exo-idx]').forEach(item => {
       item.addEventListener('click', () => openExoDetail(filtered[parseInt(item.dataset.exoIdx)]));
     });
     _loadListImages(list);
   };
 
+  const filtrer = (g, m) => { groupe = g; muscle = m; dessinerCorps(); render(); };
+
+  corps.addEventListener('click', e => {
+    const m = muscleTouche(corps, e.clientX, e.clientY);
+    if (m) filtrer('Tous', m === muscle ? null : m);
+  });
+  content.querySelector('#exo-tout').addEventListener('click', () => filtrer('Tous', null));
   content.querySelector('#filter-chips').addEventListener('click', e => {
     const chip = e.target.closest('.chip');
-    if (!chip) return;
-    content.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
-    chip.classList.add('active');
-    activeGroupe = chip.dataset.groupe;
-    render();
+    if (chip) filtrer(chip.dataset.groupe, null);
   });
 
   content.querySelector('#exo-search').addEventListener('input', debounce(e => {
     searchTerm = e.target.value.toLowerCase().trim();
+    corps.hidden = !!searchTerm;
     render();
   }, 200));
 
+  dessinerCorps();
   render();
 }
 
@@ -446,13 +472,13 @@ async function _renderMes() {
   if (!custom.length) {
     list.innerHTML = emptyState(
       `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="18" y2="12"/><rect x="2" y="9" width="4" height="6" rx="1.5"/><rect x="18" y="9" width="4" height="6" rx="1.5"/></svg>`,
-      'Aucun exercice custom',
-      'Créez des exercices personnalisés pour les retrouver dans vos séances.', null, null
+      'Aucun exercice à toi',
+      'Crée les tiens pour les retrouver dans tes séances.', null, null
     );
     return;
   }
 
-  list.innerHTML = custom.map((e, i) => _exoItem(e, i, custom, true)).join('');
+  list.innerHTML = custom.map((e, i) => _exoItem(e, i, true)).join('');
   _loadListImages(list);
 
   list.querySelectorAll('[data-exo-idx]').forEach(item => {
@@ -480,38 +506,33 @@ const _THUMB_FALLBACK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
   <line x1="6" y1="12" x2="18" y2="12"/><rect x="2" y="9" width="4" height="6" rx="1.5"/><rect x="18" y="9" width="4" height="6" rx="1.5"/>
 </svg>`;
 
-function _exoItem(e, i, list, showDelete = false) {
+function _exoItem(e, i, showDelete = false) {
   return `
     <div class="list-item clickable" data-exo-idx="${i}" style="align-items:center">
       <div class="exo-thumb" data-img-nom="${_esc(e.nom)}"
-        style="width:58px;height:58px;min-width:58px;border-radius:10px;overflow:hidden;
-          background:var(--surface-3);display:flex;align-items:center;justify-content:center">
+        style="width:72px;height:72px;min-width:72px;border-radius:var(--radius-md);overflow:hidden;
+          background:var(--surface-2);display:flex;align-items:center;justify-content:center">
         ${_THUMB_FALLBACK}
       </div>
       <div class="item-body">
-        <div style="display:flex;align-items:center;gap:var(--space-2)">
-          <p class="item-title">${_esc(e.nom)}</p>
-          ${e.custom ? `<span class="badge badge-primary" style="font-size:10px;padding:1px 6px">Custom</span>` : ''}
-        </div>
-        <p class="item-subtitle">${_esc(e.groupe)} • ${_esc(e.materiel)}</p>
-        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:var(--space-2)">
-          ${(e.muscles ?? []).slice(0, 3).map(m => `<span class="muscle-tag">${_esc(m)}</span>`).join('')}
-        </div>
+        <p class="item-title">${_esc(e.nom)}</p>
+        <p class="item-subtitle">${_esc((e.muscles ?? []).slice(0, 3).join(', ') || e.groupe)}</p>
+        <p class="item-subtitle">${[e.materiel, showDelete ? null : e.niveau, e.custom && !showDelete ? 'Perso' : null].filter(Boolean).map(_esc).join(' · ')}</p>
       </div>
       ${showDelete
         ? `<div style="display:flex;gap:4px;flex-shrink:0">
-             <button class="icon-btn" data-edit-exo="${e.id}" style="flex-shrink:0">
+             <button class="icon-btn" data-edit-exo="${e.id}" aria-label="Modifier ${_esc(e.nom)}">
                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
                </svg>
              </button>
-             <button class="icon-btn" data-delete-exo="${e.id}" style="color:var(--color-error);flex-shrink:0">
+             <button class="icon-btn" data-delete-exo="${e.id}" aria-label="Supprimer ${_esc(e.nom)}">
                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                  <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>
                </svg>
              </button>
            </div>`
-        : `<span class="badge badge-muted" style="flex-shrink:0">${_esc(e.niveau)}</span>`
+        : ''
       }
     </div>`;
 }
@@ -535,10 +556,6 @@ function _loadListImages(container) {
 }
 
 // ── Détail exercice ───────────────────────────────────────────────────
-
-// bodyMapHTML() préfixe les id des zones SVG avec cet identifiant : deux
-// cartes affichées en même temps dans le DOM se voleraient leurs id sinon.
-const _DETAIL_MAP_UID = 'exo-detail';
 
 export function openExoDetail(exo) {
   const muscles = exo.muscles ?? [];
@@ -580,15 +597,12 @@ export function openExoDetail(exo) {
         ${muscles.length ? `
         <section class="xd-section">
           <h3 class="xd-h">Muscles ciblés</h3>
-          <div class="xd-map">${bodyMapHTML(_DETAIL_MAP_UID)}</div>
-          <div class="xd-tags">${muscles.map(m => `<span class="muscle-tag">${_esc(m)}</span>`).join('')}</div>
+          <div class="detail-corps">${silhouetteHTML(muscles.map((m, i) => [m, i === 0 ? 3 : 1]))}</div>
+          <p class="detail-muscles">${muscles.map(_esc).join(', ')}</p>
         </section>` : ''}
       </div>`,
   });
 
-  if (muscles.length) {
-    highlightMuscles(document.getElementById('modal-body'), groupsFromMuscleNames(muscles), _DETAIL_MAP_UID);
-  }
   setTimeout(() => _loadGif(exo), 80);
   setTimeout(() => _loadDetail(exo), 40);
 }

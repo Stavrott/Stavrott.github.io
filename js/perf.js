@@ -88,7 +88,10 @@ export function fmtShortDate(d, { weekday = false } = {}) {
 }
 
 export function ago(d) {
-  const days = Math.floor((Date.now() - new Date(d).getTime()) / 86400000);
+  // En jours du calendrier : une séance d'hier soir est « hier », même ce matin.
+  const minuit = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const jour = /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00`) : new Date(d);
+  const days = Math.round((minuit(new Date()) - minuit(jour)) / 86400000);
   if (days <= 0) return 'aujourd’hui';
   if (days === 1) return 'hier';
   if (days < 7) return `il y a ${days} j`;

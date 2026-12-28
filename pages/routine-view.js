@@ -4,26 +4,14 @@ import { EXERCICES }            from './exercices.js';
 import { showToast }            from '../js/utils.js';
 import { fetchExerciseImage }   from '../js/exercisedb.js';
 import { metricFields, DEFAULT_METRIC_TYPE, formatFieldValue } from '../js/metrics.js';
-import { MUSCLE_MAP, MUSCLES_TO_GROUP, bodyMapHTML, highlightMuscles } from '../js/body-map.js';
+import { silhouetteHTML } from '../js/body-map.js';
+import { comptesParMuscle } from '../js/equilibre.js';
 import { localDateStr } from '../js/utils.js';
-
-const _BODY_MAP_UID = 'rv';
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 function _getGroupe(nom) {
   return EXERCICES.find(e => e.nom === nom)?.groupe ?? null;
-}
-
-function _getMuscles(nom) {
-  return EXERCICES.find(e => e.nom === nom)?.muscles ?? [];
-}
-
-// Tous les groupes SVG sollicités par un exercice (primaire + secondaires)
-function _getAllGroupes(nom) {
-  const primary = _getGroupe(nom);
-  const secondary = _getMuscles(nom).map(m => MUSCLES_TO_GROUP[m]).filter(Boolean);
-  return [primary, ...secondary].filter(Boolean);
 }
 
 function _calcVolume(exercices) {
@@ -33,7 +21,7 @@ function _calcVolume(exercices) {
 }
 
 function _fmtVol(v) {
-  return v >= 1000 ? `${(v / 1000).toFixed(1)} t` : `${v} kg`;
+  return v >= 1000 ? `${(v / 1000).toFixed(1).replace('.', ',')} t` : `${v} kg`;
 }
 
 // ── Public ───────────────────────────────────────────────────────────────
@@ -45,8 +33,7 @@ export function openRoutineView(routine, { onEdit, onStart } = {}) {
   _el?.remove();
   _chartFilter = '1m';
 
-  const groups  = [...new Set((routine.exercices ?? []).flatMap(ex => _getAllGroupes(ex.nom)))];
-  const muscles = [...new Set((routine.exercices ?? []).flatMap(ex => _getMuscles(ex.nom)))];
+  const muscles = comptesParMuscle((routine.exercices ?? []).map(ex => ({ nom: ex.nom, series: ex.series?.length ?? 0 })), EXERCICES);
   const volume  = _calcVolume(routine.exercices);
   const nbSeries = (routine.exercices ?? []).reduce((a, ex) => a + (ex.series?.length ?? 0), 0);
 
@@ -87,49 +74,31 @@ export function openRoutineView(routine, { onEdit, onStart } = {}) {
         </button>` : ''}
       </div>
 
+      ${muscles.length ? `
+      <div>
+        <div class="detail-corps">${silhouetteHTML(muscles)}</div>
+        <p class="detail-muscles">${muscles.map(([m]) => _esc(m)).join(', ')}</p>
+      </div>` : ''}
+
       <!-- Résumé -->
-      <div class="card" style="display:flex;gap:0;padding:0;overflow:hidden">
-        ${_statCell(routine.exercices?.length ?? 0, 'Exercices')}
-        <div style="width:1px;background:var(--border)"></div>
-        ${_statCell(nbSeries, 'Séries')}
-        <div style="width:1px;background:var(--border)"></div>
-        ${_statCell(volume ? _fmtVol(volume) : '—', 'Volume théo.')}
-      </div>
+      <dl class="lignes">
+        <div><dt>Exercices</dt><dd>${routine.exercices?.length ?? 0}</dd></div>
+        <div><dt>Séries</dt><dd>${nbSeries}</dd></div>
+        ${volume ? `<div><dt>Poids à soulever</dt><dd>${_fmtVol(volume)}</dd></div>` : ''}
+      </dl>
 
       <!-- Exercices -->
       <div>
-        <h3 style="font-size:.8rem;font-weight:700;color:var(--text-muted);letter-spacing:.06em;
-          text-transform:uppercase;margin-bottom:10px">Exercices</h3>
+        <h3 class="section-title" style="margin:0;margin-bottom:10px">Exercices</h3>
         <div style="display:flex;flex-direction:column;gap:6px">
           ${_renderExoList(routine.exercices ?? [])}
         </div>
       </div>
 
-      <!-- Body map -->
-      <div class="card" style="padding:16px">
-        <h3 style="font-size:.8rem;font-weight:700;color:var(--text-muted);letter-spacing:.06em;
-          text-transform:uppercase;margin-bottom:14px">Muscles sollicités</h3>
-        ${bodyMapHTML(_BODY_MAP_UID)}
-        ${groups.length ? `
-        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:14px">
-          ${groups.map(g => `
-            <span class="chip active" style="font-size:11px">
-              ${MUSCLE_MAP[g]?.label ?? g}
-            </span>`).join('')}
-        </div>
-        ${muscles.length ? `
-        <p style="font-size:.78rem;color:var(--text-muted);margin-top:8px;line-height:1.6">
-          ${muscles.map(_esc).join(' · ')}
-        </p>` : ''}` : `
-        <p style="text-align:center;color:var(--text-muted);font-size:.85rem;padding:8px 0">
-          Ajoutez des exercices pour voir la cartographie
-        </p>`}
-      </div>
-
       <!-- Graphique de progression -->
       <div class="card" style="padding:16px">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap">
-          <h3 style="font-size:.8rem;font-weight:700;color:var(--text-muted);letter-spacing:.06em;text-transform:uppercase">
+          <h3 class="section-title" style="margin:0">
             Progression
           </h3>
           <div style="display:flex;gap:4px" id="rv-chart-filters">
@@ -151,7 +120,6 @@ export function openRoutineView(routine, { onEdit, onStart } = {}) {
     </div>`;
 
   document.body.appendChild(_el);
-  highlightMuscles(_el, groups, _BODY_MAP_UID);
   _loadChart(routine.nom);
   _loadExoImages(_el);
 
@@ -181,7 +149,7 @@ function _renderExoList(exercices) {
     const groupe = _getGroupe(ex.nom);
 
     return `
-      <div class="card" style="padding:12px 14px">
+      <div class="rv-exo">
         <div style="display:flex;align-items:center;gap:10px">
           <div class="exo-thumb" data-img-nom="${_esc(ex.nom)}"
             style="width:52px;height:52px;min-width:52px;border-radius:10px;overflow:hidden;
@@ -192,7 +160,7 @@ function _renderExoList(exercices) {
               white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(ex.nom)}</p>
             <p style="font-size:.75rem;color:var(--text-muted);margin-top:1px">
               ${nbS} série${nbS !== 1 ? 's' : ''}
-              ${vol ? ` · ${_fmtVol(vol)} théoriques` : ''}
+              ${vol ? ` · ${_fmtVol(vol)}` : ''}
               ${groupe ? ` · ${_esc(groupe)}` : ''}
             </p>
           </div>
@@ -217,14 +185,6 @@ function _renderExoList(exercices) {
       <div style="text-align:center;font-size:11px;font-weight:800;color:var(--color-primary);
         margin:-2px 0;letter-spacing:.04em">⚡ SUPERSET</div>` : ''}`;
   }).join('');
-}
-
-function _statCell(val, label) {
-  return `
-    <div style="flex:1;text-align:center;padding:14px 8px">
-      <p style="font-size:1.2rem;font-weight:900;color:var(--text-primary)">${val}</p>
-      <p style="font-size:.72rem;color:var(--text-muted);font-weight:600;margin-top:2px">${label}</p>
-    </div>`;
 }
 
 // ── Graphique de progression ────────────────────────────────────────────
@@ -357,8 +317,12 @@ function _loadExoImages(container) {
     const nom = el.dataset.imgNom;
     fetchExerciseImage(nom).then(url => {
       if (!el.isConnected || !url) return;
-      el.innerHTML = `<img src="${_esc(url)}" alt="${_esc(nom)}"
-        style="width:100%;height:100%;object-fit:cover;display:block">`;
+      // Le numéro reste en place tant que la photo n'est pas chargée.
+      const img = new Image();
+      img.alt = nom;
+      img.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
+      img.onload = () => { if (el.isConnected) el.replaceChildren(img); };
+      img.src = url;
     });
   });
 }

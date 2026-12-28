@@ -1,12 +1,7 @@
 // ── Cartographie corporelle des muscles travaillés ──────────────────────
 // SVG body map — polygones issus du package body-highlighter (MIT).
-// Module partagé : routine-view.js, seance-active.js (résumé fin de séance),
-// seances.js (détail), stats.js et home.js (récap hebdo) l'utilisent tous.
-//
-// Chaque instance doit recevoir un `uid` unique pour suffixer les ids des
-// <g> — plusieurs sections de page restent montées simultanément dans le
-// DOM (le routeur masque via CSS plutôt que de démonter), donc deux body
-// maps avec les mêmes ids se marcheraient dessus.
+// Module partagé par tous les écrans : silhouettes colorées selon l'effort,
+// corps à toucher (Exercices) et corps qui se remplit (Manger).
 
 export const MUSCLE_MAP = {
   'Poitrine':   { ids: ['f-chest'],                                                           label: 'Pectoraux' },
@@ -32,6 +27,7 @@ export const MUSCLES_TO_GROUP = {
   'Abducteurs': 'Jambes', 'Adducteurs': 'Jambes',
   'Grand droit de l\'abdomen': 'Abdominaux', 'Grand droit': 'Abdominaux',
   'Transverse': 'Abdominaux', 'Abdominaux inférieurs': 'Abdominaux', 'Obliques': 'Abdominaux',
+  'Mollets': 'Jambes', 'Jambes': 'Jambes', 'Épaules': 'Épaules',
 };
 
 // Muscle précis → zones du schéma. Sert quand on connaît les muscles un par
@@ -52,7 +48,7 @@ export function groupsFromMuscleNames(muscles) {
   return [...new Set((muscles ?? []).map(m => MUSCLES_TO_GROUP[m]).filter(Boolean))];
 }
 
-const S = 'var(--surface-3)'; // couleur repos — _highlightMuscles écrase au cas par cas
+const S = 'var(--surface-3)'; // remplacé par _face selon l'effort
 
 const BODY_SVG_TEMPLATE = `
 <svg viewBox="0 0 212 208" fill="none" xmlns="http://www.w3.org/2000/svg"
@@ -192,10 +188,6 @@ const BODY_SVG_TEMPLATE = `
   </svg>
 </svg>`;
 
-export function bodyMapHTML(uid) {
-  return BODY_SVG_TEMPLATE.replace(/id="([\w-]+)"/g, (_, id) => `id="${id}-${uid}"`);
-}
-
 // ── Silhouettes en aplat, déjà colorées ────────────────────────────────
 // `counts` : [[muscle, poids], …]. Une seule face si `faces` vaut 'f' ou
 // 'b' ; 'auto' choisit celle où l'effort se voit le mieux.
@@ -216,12 +208,69 @@ export function silhouetteHTML(counts, { faces = 'fb', classe = '' } = {}) {
   })).join('')}</div>`;
 }
 
+// Poids des muscles d'une ou plusieurs séances. `muscles_travailles` est
+// rangé du plus au moins travaillé dans la séance.
+export function poidsMuscles(seances) {
+  const poids = new Map();
+  for (const s of seances) {
+    (s.muscles_travailles ?? []).forEach((m, i) => poids.set(m, (poids.get(m) ?? 0) + (i === 0 ? 3 : i < 3 ? 2 : 1)));
+  }
+  return [...poids].sort((a, b) => b[1] - a[1]);
+}
+
+// Petit corps d'une ligne de liste : une seule face, la plus parlante.
+export const miniCorpsHTML = counts => silhouetteHTML(counts, { faces: 'auto', classe: 'mini-corps' });
+
+export const LEGENDE_EFFORT = `
+  <p class="effort-legende">
+    ${[['var(--surface-3)', 'repos'], ['var(--effort-1)', 'un peu'], ['var(--effort-2)', 'bien'], ['var(--effort-3)', 'le plus']]
+      .map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}
+  </p>`;
+
+// ── Corps à toucher ────────────────────────────────────────────────────
+export const MUSCLES_A_TOUCHER = {
+  'Pectoraux': ['f-chest'], 'Épaules': ['f-front-deltoids', 'b-back-deltoids'],
+  'Biceps': ['f-biceps'], 'Triceps': ['f-triceps', 'b-triceps'], 'Avant-bras': ['f-forearm', 'b-forearm'],
+  'Abdominaux': ['f-abs', 'f-obliques'], 'Quadriceps': ['f-quadriceps'], 'Hanches': ['f-abductors', 'b-abductor'],
+  'Mollets': ['f-calves', 'b-calves', 'b-left-soleus', 'b-right-soleus'],
+  'Trapèzes': ['b-trap'], 'Dos': ['b-upper-back'], 'Bas du dos': ['b-lower-back'],
+  'Fessiers': ['b-gluteal'], 'Ischio-jambiers': ['b-hamstring'],
+};
+const _MUSCLE_DE_ZONE = Object.fromEntries(Object.entries(MUSCLES_A_TOUCHER).flatMap(([m, zones]) => zones.map(z => [z, m])));
+
+// Les `muscles` (noms de la bibliothèque) qui colorent la zone touchée.
+export const toucheMuscle = (nomMuscle, touche) => _zones(nomMuscle).some(z => MUSCLES_A_TOUCHER[touche]?.includes(z));
+
+export function corpsAToucherHTML(zones = []) {
+  const couleur = id => (zones.includes(id) ? 'var(--color-primary)' : 'var(--surface-3)');
+  return `<div class="silhouettes corps-touch" role="img" aria-label="Corps de face et de dos : touche un muscle">${_face('f', couleur)}${_face('b', couleur)}</div>`;
+}
+
+// Un doigt est plus large qu'un biceps : à défaut d'un appui en plein sur un
+// muscle, on prend le plus proche, dans la limite de `portee` pixels.
+export function muscleTouche(corps, x, y, portee = 28) {
+  const vise = document.elementFromPoint(x, y);
+  const direct = _MUSCLE_DE_ZONE[vise?.parentNode?.dataset?.zone];
+  if (direct && corps.contains(vise)) return direct;
+  let meilleur = null, distance = portee;
+  for (const forme of corps.querySelectorAll('g[data-zone] > *')) {
+    const muscle = _MUSCLE_DE_ZONE[forme.parentNode.dataset.zone];
+    if (!muscle) continue;
+    const r = forme.getBoundingClientRect();
+    const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+    if (d < distance) { distance = d; meilleur = muscle; }
+  }
+  return meilleur;
+}
+
+export const zonesDuGroupe = groupe => MUSCLE_MAP[groupe]?.ids ?? [];
+
 function _face(cote, couleur, defs = '') {
   const [debut, fin] = cote === 'f' ? ['<!-- ══ AVANT', '<!-- ══ ARRIÈRE'] : ['<!-- ══ ARRIÈRE', null];
   const i = BODY_SVG_TEMPLATE.indexOf(debut);
   const bloc = BODY_SVG_TEMPLATE.slice(i, fin ? BODY_SVG_TEMPLATE.indexOf(fin) : undefined);
   const corps = bloc.slice(bloc.indexOf('<g id='), bloc.lastIndexOf('</g>') + 4)
-    .replace(/<g id="([\w-]+)" fill="[^"]*"/g, (_, id) => `<g style="fill:${couleur(id)}"`);
+    .replace(/<g id="([\w-]+)" fill="[^"]*"/g, (_, id) => `<g data-zone="${id}" style="fill:${couleur(id)}"`);
   return `<svg viewBox="0 0 100 ${cote === 'f' ? 200 : 216}" class="silhouette">${defs}${corps}</svg>`;
 }
 
@@ -238,23 +287,4 @@ export function corpsRempliHTML(tranches) {
   }).join('') + `<stop offset="${bas}" style="stop-color:var(--surface-3)"/>`;
   const defs = `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="198" x2="0" y2="0">${stops}</linearGradient></defs>`;
   return `<div class="corps-rempli" aria-hidden="true">${_face('f', () => `url(#${id})`, defs)}</div>`;
-}
-
-// `weights` (facultatif) : { groupe: 0 → 1 }. Plus le poids est fort, plus
-// la couleur est franche — le schéma montre alors la répartition, pas
-// seulement la présence d'un muscle.
-export function highlightMuscles(container, groups, uid, weights = null) {
-  if (!container) return;
-  const ACTIVE_FILL = 'var(--color-primary)';
-
-  (groups ?? []).forEach(g => {
-    const w = Math.max(0, Math.min(1, weights?.[g] ?? 1));
-    (MUSCLE_MAP[g]?.ids ?? []).forEach(id => {
-      const el = container.querySelector(`#${id}-${uid}`);
-      if (!el) return;
-      el.style.fill    = ACTIVE_FILL;
-      el.style.opacity = (0.3 + 0.7 * w).toFixed(2);
-      el.style.filter  = 'none';
-    });
-  });
 }

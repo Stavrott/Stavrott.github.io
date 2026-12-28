@@ -43,8 +43,7 @@ export async function openQuickLaunchModal() {
         </button>
 
         ${programmes.map((p, pi) => p.structure.length ? `
-          <p style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;
-            color:var(--text-muted);margin:var(--space-3) 0 2px">${escapeHtml(p.nom)}${p.coach ? ' · de ton coach' : ''}</p>
+          <p class="section-title" style="margin:var(--space-4) 0 0">${escapeHtml(p.nom)}${p.coach ? ' · de ton coach' : ''}</p>
           ${p.structure.map((j, di) => {
             const prevu = (j.joursSemaine ?? []).includes(todayIdx);
             return `

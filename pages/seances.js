@@ -1,13 +1,14 @@
 import { currentUser }       from '../js/auth.js';
 import { supabase }           from '../js/supabase.js';
 import { showToast, formatDate, formatDuration, openModal, closeModal, emptyState, showLoading, hideLoading, confirmDialog, escapeHtml, localDateStr } from '../js/utils.js';
-import { hasActiveSeance, startSeance, resumeActiveView, tryRestoreSeance, MAX_OVERHEAD_MIN } from './seance-active.js';
-import { bodyMapHTML, highlightMuscles, groupsFromMuscleNames } from '../js/body-map.js';
+import { hasActiveSeance, startSeance, addExercicesFromRoutine, resumeActiveView, tryRestoreSeance, MAX_OVERHEAD_MIN } from './seance-active.js';
+import { silhouetteHTML, miniCorpsHTML, poidsMuscles } from '../js/body-map.js';
 import { SET_TYPES, setTypeOf, isWorkingRow, setTypeClass, setTypeLabel } from '../js/set-types.js';
-import { formatDuree } from '../js/metrics.js';
-import { fetchAll } from '../js/perf.js';
+import { formatDuree, metricFields, FIELD_DB_COLUMN } from '../js/metrics.js';
+import { fetchAll, fmtNum, ago, barsHTML } from '../js/perf.js';
+import { navigate } from '../js/router.js';
 import { hasPending } from '../js/sync-queue.js';
-import { openSeanceEdit } from './seance-edit.js';
+import { openSeanceEdit, typeDepuisSeries } from './seance-edit.js';
 
 // ── Chargement de la page ─────────────────────────────────────────────
 
@@ -22,6 +23,7 @@ export async function loadSeances(section) {
   if (corrigees > 0) showToast(`${corrigees} durée${corrigees > 1 ? 's' : ''} corrigée${corrigees > 1 ? 's' : ''} ✓`, 'success', 4000);
 
   section.innerHTML = `
+    <h2 class="ecran-titre" id="seances-titre">&nbsp;</h2>
     <div class="page-section seances-actions">
       <button class="btn btn-primary btn-full btn-lg" id="btn-from-prog">
         <svg viewBox="0 0 24 24" fill="currentColor" style="width:18px;height:18px"><polygon points="7 4 20 12 7 20 7 4"/></svg>
@@ -53,10 +55,7 @@ export async function loadSeances(section) {
     const { openQuickLaunchModal } = await import('../js/quick-launch.js');
     openQuickLaunchModal();
   });
-  section.querySelector('#btn-new-prog')?.addEventListener('click', async () => {
-    const { navigate } = await import('../js/router.js');
-    navigate('programmes');
-  });
+  section.querySelector('#btn-new-prog')?.addEventListener('click', () => navigate('programmes'));
 
   section.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
@@ -249,7 +248,7 @@ async function _loadList(section, filter) {
   try {
     let query = supabase
       .from('seances')
-      .select('id, nom, date, duree_minutes, notes')
+      .select('id, nom, date, duree_minutes, muscles_travailles')
       .eq('user_id', currentUser.id)
       .order('date', { ascending: false });
 
@@ -262,17 +261,22 @@ async function _loadList(section, filter) {
     const { data, error } = await query;
     if (error) throw error;
 
+    const titre = section.querySelector('#seances-titre');
+    if (titre) titre.textContent = data?.length ? `Dernière séance ${ago(data[0].date).replace(/ j$/, ' jours').replace('sem.', 'semaines')}.` : 'Ta première séance t’attend.';
+
     if (!data?.length) {
       content.innerHTML = emptyState(
         `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 16 9"/></svg>`,
         'Aucune séance',
-        'Démarrez votre première séance pour commencer votre suivi.',
+        'Chaque séance apparaîtra ici avec les muscles qu’elle a travaillés.',
         null, null
       );
       return;
     }
 
-    content.innerHTML = `<div class="item-list">${data.map(_seanceItem).join('')}</div>`;
+    content.innerHTML = _parMois(data).map(([mois, liste]) => `
+      <h3 class="mois-titre">${mois}</h3>
+      <div class="item-list">${liste.map(_seanceItem).join('')}</div>`).join('');
 
     content.querySelectorAll('[data-seance-id]').forEach(item => {
       item.addEventListener('click', () => _openSeanceDetail(item.dataset.seanceId, item.dataset.seanceNom, section));
@@ -288,17 +292,23 @@ async function _loadList(section, filter) {
   }
 }
 
+function _parMois(seances) {
+  const mois = new Map();
+  for (const s of seances) {
+    const cle = new Date(`${s.date}T12:00`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+    if (!mois.has(cle)) mois.set(cle, []);
+    mois.get(cle).push(s);
+  }
+  return [...mois];
+}
+
 function _seanceItem(s) {
   return `
     <div class="list-item clickable" data-seance-id="${s.id}" data-seance-nom="${escapeHtml(s.nom)}">
-      <div class="item-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 16 9"/>
-        </svg>
-      </div>
+      ${miniCorpsHTML(poidsMuscles([s]))}
       <div class="item-body">
         <p class="item-title">${escapeHtml(s.nom)}</p>
-        <p class="item-subtitle">${formatDate(s.date, { weekday: 'long', year: true })}</p>
+        <p class="item-subtitle">${formatDate(s.date, { weekday: 'long' })}</p>
       </div>
       <div class="item-meta">
         ${s.duree_minutes
@@ -306,7 +316,7 @@ function _seanceItem(s) {
           : `<p class="item-meta-secondary">—</p>`}
       </div>
       <button class="icon-btn" data-del-seance="${s.id}" data-del-nom="${escapeHtml(s.nom)}"
-        aria-label="Supprimer" style="color:var(--color-error);flex-shrink:0">
+        aria-label="Supprimer ${escapeHtml(s.nom)}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>
         </svg>
@@ -404,9 +414,9 @@ function _calendarHTML(viewDate, seances) {
     cells += `
       <div data-cal-date="${iso}" style="
         aspect-ratio:1;display:flex;align-items:center;justify-content:center;
-        border-radius:var(--radius-full);font-size:var(--font-size-sm);font-weight:${isToday ? 800 : 500};
+        border-radius:var(--radius-md);font-size:var(--font-size-sm);font-weight:${isToday ? 800 : 500};
         background:${isDone ? 'var(--color-primary)' : isToday ? 'var(--surface-2)' : 'transparent'};
-        color:${isDone ? 'white' : isToday ? 'var(--color-primary)' : 'var(--text-primary)'};
+        color:${isDone ? 'var(--color-primary-ink)' : isToday ? 'var(--color-primary)' : 'var(--text-primary)'};
         border:${isToday && !isDone ? '2px solid var(--color-primary)' : '2px solid transparent'};
         cursor:${isDone ? 'pointer' : 'default'};
         transition:opacity var(--transition-fast);
@@ -427,32 +437,26 @@ function _calendarHTML(viewDate, seances) {
 
       <!-- En-tête navigation -->
       <div style="display:flex;align-items:center;justify-content:space-between">
-        <button id="cal-prev" class="icon-btn">
+        <button id="cal-prev" class="icon-btn" aria-label="Mois précédent">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
         <span style="font-weight:800;font-size:var(--font-size-md);text-transform:capitalize">${monthName}</span>
-        <button id="cal-next" class="icon-btn">
+        <button id="cal-next" class="icon-btn" aria-label="Mois suivant">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
         </button>
       </div>
 
       <!-- Labels jours -->
       <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center">
-        ${dayLabels.map(l => `<div style="font-size:11px;font-weight:700;color:var(--text-muted);padding:4px 0">${l}</div>`).join('')}
+        ${dayLabels.map(l => `<div style="font-size:12px;font-weight:700;color:var(--text-secondary);padding:4px 0">${l}</div>`).join('')}
         ${cells}
       </div>
 
       <!-- Stats du mois -->
-      <div class="grid-2" style="margin-top:var(--space-2)">
-        <div class="card" style="text-align:center">
-          <p class="card-title">Séances</p>
-          <p class="card-value">${monthSessions.length}</p>
-        </div>
-        <div class="card" style="text-align:center">
-          <p class="card-title">Temps total</p>
-          <p class="card-value">${totalMin >= 60 ? Math.floor(totalMin/60) + 'h' + String(totalMin%60).padStart(2,'0') : totalMin}<span>${totalMin >= 60 ? '' : ' min'}</span></p>
-        </div>
-      </div>
+      <dl class="lignes">
+        <div><dt>Séances</dt><dd>${monthSessions.length}</dd></div>
+        <div><dt>Temps total</dt><dd>${totalMin ? formatDuration(totalMin) : '—'}</dd></div>
+      </dl>
     </div>`;
 }
 
@@ -522,39 +526,17 @@ async function _renderVolume(section) {
       weeks.push({ label: _shortWeekLabel(start), volume: Math.round(volume) });
     }
 
-    const maxVol = Math.max(...weeks.map(w => w.volume), 1);
-
+    const kg = v => (v >= 1000 ? `${fmtNum(v / 1000)} t` : `${v} kg`);
+    const mois = weeks.slice(-4).reduce((n, w) => n + w.volume, 0);
     content.innerHTML = `
-      <div class="card page-section">
-        <p class="card-title" style="margin-bottom:var(--space-4)">Volume total par semaine (kg)</p>
-        <div style="display:flex;align-items:flex-end;gap:6px;height:120px">
-          ${weeks.map((w, i) => {
-            const h  = Math.max(Math.round((w.volume / maxVol) * 100), w.volume > 0 ? 6 : 3);
-            const isLast = i === weeks.length - 1;
-            return `
-              <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
-                ${w.volume > 0 ? `<span style="font-size:9px;color:var(--text-muted);font-weight:700">${w.volume >= 1000 ? (w.volume/1000).toFixed(1)+'t' : w.volume+'kg'}</span>` : '<span></span>'}
-                <div style="width:100%;height:${h}%;background:${isLast ? 'var(--color-primary)' : 'var(--surface-3)'};
-                  border-radius:4px 4px 2px 2px;min-height:3px;transition:height .4s"></div>
-                <span style="font-size:9px;color:${isLast ? 'var(--color-primary)' : 'var(--text-muted)'};font-weight:${isLast ? 700 : 400}">${w.label}</span>
-              </div>`;
-          }).join('')}
-        </div>
-      </div>
-
       <div class="page-section">
-        <h3 class="section-title" style="margin-bottom:var(--space-3)">Résumé</h3>
-        <div class="grid-2">
-          <div class="card" style="text-align:center">
-            <p class="card-title">Volume cette sem.</p>
-            <p class="card-value">${weeks.at(-1)?.volume ?? 0}<span> kg</span></p>
-          </div>
-          <div class="card" style="text-align:center">
-            <p class="card-title">Volume mois</p>
-            <p class="card-value">${weeks.slice(-4).reduce((n,w)=>n+w.volume,0)}<span> kg</span></p>
-          </div>
-        </div>
-      </div>`;
+        <h3 class="section-title" style="margin-bottom:var(--space-3)">Poids soulevé, semaine par semaine</h3>
+        ${barsHTML(weeks.map((w, i) => ({ label: w.label, value: w.volume, current: i === weeks.length - 1 })), { fmt: kg })}
+      </div>
+      <dl class="lignes">
+        <div><dt>7 derniers jours</dt><dd>${kg(weeks.at(-1).volume)}</dd></div>
+        <div><dt>4 dernières semaines</dt><dd>${kg(mois)}</dd></div>
+      </dl>`;
   } catch {
     content.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-6)">Erreur de chargement</p>`;
   }
@@ -600,7 +582,7 @@ function _openNewSeanceModal(section) {
   document.getElementById('btn-cancel-new')?.addEventListener('click', closeModal);
   document.getElementById('btn-start-new')?.addEventListener('click', async () => {
     const nom = document.getElementById('new-seance-nom')?.value.trim();
-    if (!nom) { showToast('Entrez un nom de séance', 'warning'); return; }
+    if (!nom) { showToast('Donne un nom à ta séance', 'warning'); return; }
     const date = document.getElementById('new-seance-date')?.value || localDateStr();
     if (date > localDateStr()) { showToast('La date ne peut pas être dans le futur', 'warning'); return; }
     closeModal();
@@ -626,8 +608,9 @@ async function _openSeanceDetail(seanceId, seanceNom, section) {
     title: seanceNom || 'Détail',
     body: `<div style="padding:var(--space-4);text-align:center"><div class="spinner" style="margin:0 auto"></div></div>`,
     footer: `
-      <button class="btn btn-secondary" id="btn-del-seance-detail" style="color:var(--color-error)">Supprimer</button>
-      <button class="btn btn-primary" id="btn-edit-seance-detail" style="flex:1">Modifier</button>`,
+      <button class="btn btn-ghost" id="btn-del-seance-detail">Supprimer</button>
+      <button class="btn btn-secondary" id="btn-edit-seance-detail">Modifier</button>
+      <button class="btn btn-primary" id="btn-refaire" style="flex:1" disabled>Refaire</button>`,
   });
 
   document.getElementById('btn-edit-seance-detail')?.addEventListener('click', () => {
@@ -644,7 +627,7 @@ async function _openSeanceDetail(seanceId, seanceNom, section) {
         .from('series')
         .select('exercice_nom, numero_serie, poids_kg, repetitions, duree_s, vitesse_kmh, inclinaison_pct, resistance, temps_repos_s, notes, type_serie')
         .eq('seance_id', seanceId)
-        .order('exercice_nom')
+        .order('created_at')
         .order('numero_serie'),
       supabase
         .from('seances')
@@ -661,9 +644,51 @@ async function _openSeanceDetail(seanceId, seanceNom, section) {
 
     const body = document.getElementById('modal-body');
     body.innerHTML = seanceDetailHTML(series, seance);
-    highlightSeanceDetail(body, seance);
+    const refaire = document.getElementById('btn-refaire');
+    if (refaire) {
+      refaire.disabled = false;
+      refaire.addEventListener('click', () => _refaire(seanceNom, series));
+    }
   } catch {
     document.getElementById('modal-body').innerHTML = `<p style="color:var(--color-error);text-align:center">Erreur de chargement</p>`;
+  }
+}
+
+// ── Refaire une séance ────────────────────────────────────────────────
+// Repart des mêmes exercices, dans le même ordre, avec les mêmes séries.
+
+async function _refaire(nom, series) {
+  if (hasActiveSeance()) {
+    showToast('Termine d’abord ta séance en cours', 'warning');
+    return;
+  }
+  closeModal();
+  showLoading();
+  try {
+    const { getAllExercices } = await import('./exercices.js');
+    const biblio = await getAllExercices();
+    const parNom = new Map();
+    for (const s of series) {
+      if (!parNom.has(s.exercice_nom)) parNom.set(s.exercice_nom, []);
+      parNom.get(s.exercice_nom).push(s);
+    }
+    const exercices = [...parNom].map(([nomExo, lignes]) => {
+      const type_metrique = typeDepuisSeries(biblio.find(e => e.nom === nomExo)?.type_metrique, lignes);
+      return {
+        nom: nomExo, type_metrique, repos_inter: 90,
+        series: lignes.map(l => ({
+          type: l.type_serie, repos: l.temps_repos_s ?? 90,
+          ...Object.fromEntries(metricFields(type_metrique).map(f => [f.key, l[FIELD_DB_COLUMN[f.key]]])),
+        })),
+      };
+    });
+    await startSeance(nom || 'Séance', document.getElementById('page-seances'), () => navigate('seances'));
+    await addExercicesFromRoutine({ id: null, exercices });
+    navigate('seances');
+  } catch {
+    showToast('La séance n’a pas pu être lancée. Vérifie ta connexion.', 'error');
+  } finally {
+    hideLoading();
   }
 }
 
@@ -685,33 +710,15 @@ export function seanceDetailHTML(series, seance) {
   const muscles  = seance?.muscles_travailles ?? [];
 
   return `
-    <div style="display:flex;gap:var(--space-3);margin-bottom:var(--space-5)">
-      <div class="card" style="flex:1;text-align:center;padding:var(--space-3)">
-        <p class="card-title">Exercices</p>
-        <p class="card-value" style="font-size:var(--font-size-xl)">${Object.keys(byExo).length}</p>
-      </div>
-      <div class="card" style="flex:1;text-align:center;padding:var(--space-3)">
-        <p class="card-title">Séries</p>
-        <p class="card-value" style="font-size:var(--font-size-xl)">${travail.length}${nEchauf ? `<span> +${nEchauf} éch.</span>` : ''}</p>
-      </div>
-      <div class="card" style="flex:1;text-align:center;padding:var(--space-3)">
-        <p class="card-title">Volume</p>
-        <p class="card-value" style="font-size:var(--font-size-xl)">${Math.round(totalVol)}<span> kg</span></p>
-      </div>
-      ${calories != null ? `
-      <div class="card" style="flex:1;text-align:center;padding:var(--space-3)">
-        <p class="card-title">Calories</p>
-        <p class="card-value" style="font-size:var(--font-size-xl)">${calories}<span> kcal</span></p>
-      </div>` : ''}
-    </div>
     ${muscles.length ? `
-    <div class="card" style="margin-bottom:var(--space-5);padding:var(--space-4)">
-      <p style="font-weight:800;font-size:var(--font-size-sm);margin-bottom:var(--space-3)">Muscles travaillés</p>
-      ${bodyMapHTML('detail')}
-      <div style="display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:center;margin-top:var(--space-3)">
-        ${muscles.map(m => `<span class="muscle-tag">${escapeHtml(m)}</span>`).join('')}
-      </div>
-    </div>` : ''}
+      <div class="detail-corps">${silhouetteHTML(poidsMuscles([seance]))}</div>
+      <p class="detail-muscles">${muscles.map(escapeHtml).join(', ')}</p>` : ''}
+    <dl class="lignes">
+      <div><dt>Exercices</dt><dd>${Object.keys(byExo).length}</dd></div>
+      <div><dt>Séries</dt><dd>${travail.length}${nEchauf ? ` <span>+ ${nEchauf} d’échauffement</span>` : ''}</dd></div>
+      <div><dt>Poids soulevé</dt><dd>${Math.round(totalVol).toLocaleString('fr-FR')} kg</dd></div>
+      ${calories != null ? `<div><dt>Calories</dt><dd>${calories} kcal</dd></div>` : ''}
+    </dl>
     ${seance?.notes ? `<p style="margin-bottom:var(--space-5);font-size:var(--font-size-sm);color:var(--text-secondary);line-height:1.6;white-space:pre-line">${escapeHtml(seance.notes)}</p>` : ''}
     ${Object.entries(byExo).map(([nom, sets]) => `
       <div style="margin-bottom:var(--space-5)">
@@ -726,10 +733,6 @@ export function seanceDetailHTML(series, seance) {
             </div>`).join('')}
         </div>
       </div>`).join('')}`;
-}
-
-export function highlightSeanceDetail(container, seance) {
-  highlightMuscles(container, groupsFromMuscleNames(seance?.muscles_travailles ?? []), 'detail');
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────

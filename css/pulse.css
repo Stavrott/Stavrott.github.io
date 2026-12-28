@@ -859,8 +859,6 @@ body {
 .xd-last-sets { flex: 1; font-size: var(--font-size-sm); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .xd-media { border-radius: var(--radius-xl); overflow: hidden; background: var(--surface-2); min-height: 120px; display: flex; align-items: center; justify-content: center; }
 .xd-text { font-size: var(--font-size-sm); color: var(--text-secondary); line-height: 1.65; }
-.xd-map { padding: var(--space-3); border-radius: var(--radius-xl); background: var(--surface-2); }
-.xd-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ══════════════════════════════════════════════════════════════════
    Coaching — coach ↔ membres (pages/coaching.js)

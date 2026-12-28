@@ -1,7 +1,8 @@
 import { currentUser, getUserPrenom } from '../js/auth.js';
 import { supabase }  from '../js/supabase.js';
 import { navigate }  from '../js/router.js';
-import { showToast, todayStr, confirmDialog, escapeHtml, lsGet, lsSet } from '../js/utils.js';
+import { showToast, todayStr, confirmDialog, escapeHtml, lsGet, lsSet, formatDate } from '../js/utils.js';
+import { lineChartHTML, fmtNum } from '../js/perf.js';
 
 const OBJECTIFS = [
   { value: 'hypertrophie', label: 'Prise de masse',    desc: 'Développer la masse musculaire' },
@@ -140,7 +141,6 @@ async function _fetchHistPoids() {
 
 function _render(section, profil, histPoids) {
   const prenom       = getUserPrenom() || 'Utilisateur';
-  const initial      = prenom.charAt(0).toUpperCase();
   const poidsActuel  = histPoids[0]?.poids_kg ?? profil.poids_kg ?? null;
   const today        = todayStr();
   const hasToday     = histPoids[0]?.date === today;
@@ -154,121 +154,91 @@ function _render(section, profil, histPoids) {
   const sexeLabel    = labelOf(SEXES, profil.sexe);
   const equipements  = Array.isArray(profil.equipements) ? profil.equipements : [];
 
+  const jour = d => formatDate(`${d}T12:00`, { year: true });
+  // Écart avec la mesure la plus ancienne des 30 derniers jours.
+  const limite = Date.now() - 30 * 86400000;
+  const repere = histPoids.filter(p => new Date(p.date).getTime() >= limite).at(-1);
+  const ecart  = repere && repere !== histPoids[0] ? Math.round((histPoids[0].poids_kg - repere.poids_kg) * 10) / 10 : null;
+  const tendance = ecart == null ? '' : ecart === 0
+    ? ` Stable depuis le ${formatDate(`${repere.date}T12:00`)}.`
+    : ` ${ecart > 0 ? '+' : '−'}${fmtNum(Math.abs(ecart))} kg depuis le ${formatDate(`${repere.date}T12:00`)}.`;
+
+  const entete = (titre, id) => `
+      <div class="section-header">
+        <h3 class="section-title">${titre}</h3>
+        <button class="lien" id="${id}" aria-label="Modifier : ${titre}">Modifier</button>
+      </div>`;
+
   section.innerHTML = `
-    <!-- Avatar + nom -->
-    <div style="display:flex;flex-direction:column;align-items:center;gap:var(--space-3);margin-bottom:var(--space-6)">
-      <div style="width:72px;height:72px;border-radius:var(--radius-full);background:transparent;border:1.5px solid var(--color-primary);
-        display:flex;align-items:center;justify-content:center;color:var(--color-primary);font-weight:900;
-        font-size:2rem">${escapeHtml(initial)}</div>
-      <div style="text-align:center">
-        <h2 style="font-weight:900;font-size:var(--font-size-xl)">${escapeHtml(prenom)}</h2>
-        <p style="color:var(--text-muted);font-size:var(--font-size-sm)">${escapeHtml(currentUser.email)}</p>
-      </div>
+    <div class="page-section">
+      <h2 class="ecran-titre">${escapeHtml(prenom)}</h2>
+      <p class="profil-texte" style="overflow-wrap:anywhere">${escapeHtml(currentUser.email)}</p>
     </div>
 
-    <!-- Profil personnel -->
     <div class="page-section">
-      <div class="section-header">
-        <h3 class="section-title">Profil personnel</h3>
-        <button class="btn btn-ghost btn-sm" id="btn-edit-identite" style="color:var(--color-primary)">Modifier</button>
-      </div>
-      <div class="card">
-        ${_row('Âge',    profil.age    ? `${profil.age} ans` : '—')}
-        ${_row('Sexe',   profil.sexe   ? sexeLabel           : '—')}
+      <h3 class="section-title">Poids</h3>
+      ${poidsActuel
+        ? `<p class="grand-chiffre">${fmtNum(poidsActuel)} <span>kg</span></p>
+           <p class="profil-texte">${hasToday ? 'Mesuré aujourd’hui.' : histPoids[0] ? `Mesuré le ${jour(histPoids[0].date)}.` : 'Indiqué dans ton profil.'}${tendance}</p>`
+        : `<p class="profil-texte">Ajoute une première mesure pour suivre ton poids.</p>`}
+      ${histPoids.length >= 2 ? `<div class="profil-courbe">${
+        lineChartHTML([...histPoids].reverse().map(p => ({ t: new Date(p.date).getTime(), y: Number(p.poids_kg) })), { fmt: y => `${fmtNum(y)} kg`, bestLabel: 'maximum' })}</div>` : ''}
+      ${hasToday
+        ? `<button class="btn btn-secondary btn-full" id="btn-update-poids">Corriger la mesure du jour</button>`
+        : `<button class="btn btn-primary btn-full" id="btn-log-poids">Ajouter mon poids du jour</button>`}
+      ${histPoids.length ? `
+        <details class="profil-mesures">
+          <summary>${histPoids.length > 1 ? 'Voir les dernières mesures' : 'Voir la mesure'}</summary>
+          <div class="item-list">
+            ${histPoids.slice(0, 10).map(p => `
+              <div class="list-item">
+                <div class="item-body">
+                  <p class="item-title">${fmtNum(p.poids_kg)} kg</p>
+                  <p class="item-subtitle">${jour(p.date)}</p>
+                </div>
+                <button class="icon-btn" data-del-poids="${p.date}" aria-label="Supprimer la mesure du ${jour(p.date)}">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/>
+                  </svg>
+                </button>
+              </div>`).join('')}
+          </div>
+        </details>` : ''}
+    </div>
+
+    <div class="page-section">
+      ${entete('Mon entraînement', 'btn-edit-programme')}
+      <dl class="lignes">
+        ${_row('Objectif',  objectif?.label ?? '—')}
+        ${_row('Niveau',    niveau?.label ?? '—')}
+        ${_row('Fréquence', frequenceLabel ?? '—')}
+        ${_row('Lieu',      profil.lieu ? lieuLabel : '—')}
+      </dl>
+    </div>
+
+    <div class="page-section">
+      ${entete('Mon matériel', 'btn-edit-equip')}
+      <p class="profil-texte">${equipements.map(v => EQUIPEMENTS_ALL.find(e => e.value === v)?.label).filter(Boolean).join(', ') || 'Rien d’indiqué pour l’instant.'}</p>
+    </div>
+
+    <div class="page-section">
+      ${entete('Sur moi', 'btn-edit-identite')}
+      <dl class="lignes">
+        ${_row('Âge',    profil.age       ? `${profil.age} ans`      : '—')}
+        ${_row('Sexe',   profil.sexe      ? sexeLabel                : '—')}
         ${_row('Taille', profil.taille_cm ? `${profil.taille_cm} cm` : '—')}
-      </div>
+      </dl>
     </div>
 
-    <!-- Mon programme -->
     <div class="page-section">
-      <div class="section-header">
-        <h3 class="section-title">Mon programme</h3>
-        <button class="btn btn-ghost btn-sm" id="btn-edit-programme" style="color:var(--color-primary)">Modifier</button>
-      </div>
-      <div class="card">
-        ${_row('Objectif',    objectif ? `<span style="color:var(--color-primary);font-weight:700">${objectif.label}</span>` : '—')}
-        ${_row('Niveau',      niveau   ? niveau.label     : '—')}
-        ${_row('Fréquence',   frequenceLabel ?? '—')}
-        ${_row('Lieu',        profil.lieu ? lieuLabel : '—')}
-      </div>
-    </div>
-
-    <!-- Coaching -->
-    <div class="page-section">
-      <h3 class="section-title" style="margin-bottom:var(--space-3)">Coaching</h3>
       <button class="list-item clickable" id="btn-coaching" style="width:100%;text-align:left">
-        <span class="item-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-        </span>
         <span class="item-body">
           <span class="item-title" style="display:block">Mon coach et mes membres</span>
-          <span class="item-subtitle" style="display:block">Rejoindre un coach, ou inviter des membres et leur assigner tes programmes</span>
+          <span class="item-subtitle" style="display:block;white-space:normal">Rejoindre un coach, ou inviter des membres et leur donner tes programmes</span>
         </span>
+        <span class="item-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></span>
       </button>
-    </div>
-
-    <!-- Équipements -->
-    <div class="page-section">
-      <div class="section-header">
-        <h3 class="section-title">Équipements</h3>
-        <button class="btn btn-ghost btn-sm" id="btn-edit-equip" style="color:var(--color-primary)">Modifier</button>
-      </div>
-      <div class="card">
-        ${equipements.length
-          ? `<div style="display:flex;flex-wrap:wrap;gap:8px">
-               ${equipements.map(v => {
-                 const eq = EQUIPEMENTS_ALL.find(e => e.value === v);
-                 return eq ? `<span class="chip active" style="pointer-events:none">${eq.label}</span>` : '';
-               }).join('')}
-             </div>`
-          : `<p style="color:var(--text-muted);font-size:var(--font-size-sm)">Aucun équipement renseigné</p>`}
-      </div>
-    </div>
-
-    <!-- Poids corporel -->
-    <div class="card page-section">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-3)">
-        <p class="card-title">Poids corporel</p>
-        ${!hasToday ? `<button class="btn btn-sm btn-primary" id="btn-log-poids">+ Enregistrer</button>` : ''}
-      </div>
-      ${poidsActuel
-        ? `<p class="card-value">${poidsActuel} <span>kg</span></p>
-           <p style="font-size:var(--font-size-xs);color:var(--text-muted);margin-top:4px">
-             ${hasToday ? 'Aujourd\'hui' : 'Dernière mesure : ' + histPoids[0]?.date}
-           </p>`
-        : `<p style="color:var(--text-muted);font-size:var(--font-size-sm)">Aucune mesure enregistrée</p>`}
-      ${hasToday ? `
-        <button class="btn btn-ghost btn-sm" id="btn-update-poids" style="margin-top:var(--space-3);color:var(--color-primary)">
-          Modifier la mesure d'aujourd'hui
-        </button>` : ''}
-    </div>
-
-    <!-- Graphique poids -->
-    ${histPoids.length >= 2 ? `
-    <div class="card page-section">
-      <p class="card-title" style="margin-bottom:var(--space-3)">Évolution du poids</p>
-      ${_svgPoidsChart(histPoids)}
-    </div>` : ''}
-
-    <!-- Historique poids -->
-    ${histPoids.length ? `
-    <div class="page-section">
-      <h3 class="section-title" style="margin-bottom:var(--space-3)">Historique du poids</h3>
-      <div class="item-list">
-        ${histPoids.slice(0, 10).map(p => `
-          <div class="list-item">
-            <div class="item-body">
-              <p class="item-title">${p.poids_kg} kg</p>
-              <p class="item-subtitle">${p.date}</p>
-            </div>
-            <button class="icon-btn" data-del-poids="${p.date}" style="color:var(--color-error)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/>
-              </svg>
-            </button>
-          </div>`).join('')}
-      </div>
-    </div>` : ''}`;
+    </div>`;
 
   section.querySelector('#btn-log-poids')?.addEventListener('click',    () => _openPoidsModal(false, section));
   section.querySelector('#btn-update-poids')?.addEventListener('click', () => _openPoidsModal(true,  section));
@@ -284,13 +254,7 @@ function _render(section, profil, histPoids) {
 
 // ── Helper ligne de données ────────────────────────────────────────────
 
-function _row(label, value) {
-  return `
-    <div style="display:flex;justify-content:space-between;align-items:center;padding:var(--space-2) 0;border-bottom:1px solid var(--border)">
-      <p style="color:var(--text-muted);font-size:var(--font-size-sm)">${label}</p>
-      <p style="font-weight:600;font-size:var(--font-size-sm)">${value}</p>
-    </div>`;
-}
+const _row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
 
 // ── Reload helper ─────────────────────────────────────────────────────
 
@@ -595,48 +559,4 @@ function _createOverlay(innerHTML) {
     </div>`;
   document.body.appendChild(overlay);
   return overlay;
-}
-
-// ── Graphique SVG poids ───────────────────────────────────────────────
-
-function _svgPoidsChart(histPoids) {
-  const data = [...histPoids].reverse();
-  if (data.length < 2) return '';
-
-  const W = 320, H = 100, padX = 36, padY = 12;
-  const cW = W - padX * 2;
-  const cH = H - padY * 2;
-
-  const ys    = data.map(d => parseFloat(d.poids_kg));
-  const minY  = Math.min(...ys) - 1;
-  const maxY  = Math.max(...ys) + 1;
-  const rangeY = maxY - minY;
-
-  const pts = data.map((d, i) => {
-    const sx = padX + (i / (data.length - 1)) * cW;
-    const sy = padY + cH - ((parseFloat(d.poids_kg) - minY) / rangeY) * cH;
-    return { sx, sy };
-  });
-
-  const polyline = pts.map(p => `${p.sx},${p.sy}`).join(' ');
-  const areaPath = `M ${pts[0].sx},${padY+cH} ` + pts.map(p => `L ${p.sx},${p.sy}`).join(' ') + ` L ${pts.at(-1).sx},${padY+cH} Z`;
-
-  return `
-    <div style="overflow:hidden">
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px">
-        <defs>
-          <linearGradient id="poids-grad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="var(--color-primary)" stop-opacity="0.2"/>
-            <stop offset="100%" stop-color="var(--color-primary)" stop-opacity="0"/>
-          </linearGradient>
-        </defs>
-        <line x1="${padX}" y1="${padY}" x2="${padX}" y2="${padY+cH}" stroke="var(--border)" stroke-width="1"/>
-        <line x1="${padX}" y1="${padY+cH}" x2="${W-padX}" y2="${padY+cH}" stroke="var(--border)" stroke-width="1"/>
-        <path d="${areaPath}" fill="url(#poids-grad)"/>
-        <polyline points="${polyline}" fill="none" stroke="var(--color-primary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="${pts.at(-1).sx}" cy="${pts.at(-1).sy}" r="4" fill="var(--color-primary)" stroke="var(--surface)" stroke-width="2"/>
-        <text x="${padX-4}" y="${padY+4}" fill="var(--text-muted)" font-size="9" text-anchor="end" font-weight="600">${Math.round(maxY)}</text>
-        <text x="${padX-4}" y="${padY+cH}" fill="var(--text-muted)" font-size="9" text-anchor="end" font-weight="600">${Math.round(minY)}</text>
-      </svg>
-    </div>`;
 }

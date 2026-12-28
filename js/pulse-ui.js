@@ -196,10 +196,6 @@ export function muscleShares(counts) {
     .map(([g, c]) => ({ group: g, label: GROUP_LABELS[g] ?? g, pct: Math.round((c * 100) / total), weight: c / max }));
 }
 
-export function muscleWeights(shares) {
-  return Object.fromEntries(shares.map(s => [s.group, s.weight]));
-}
-
 export function muscleBarsHTML(shares) {
   if (!shares.length) return '';
   return `

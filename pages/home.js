@@ -5,7 +5,7 @@ import { navigate }                   from '../js/router.js';
 import { formatDate, todayStr, formatDuration, showToast, confirmDialog, escapeHtml, openModal, closeModal, localDateStr } from '../js/utils.js';
 import { fetchAll }                   from '../js/perf.js';
 import { openQuickLaunchModal }       from '../js/quick-launch.js';
-import { silhouetteHTML, groupsFromMuscleNames } from '../js/body-map.js';
+import { silhouetteHTML, miniCorpsHTML, poidsMuscles, groupsFromMuscleNames, LEGENDE_EFFORT } from '../js/body-map.js';
 import {
   goalOf, goalRingHTML, goalLabel, weekDoneCount, weekStripHTML, goalStreakWeeks, GOAL_LEVELS,
   formatKg, localKey, mondayOf, addDays,
@@ -39,7 +39,7 @@ async function fetchDashboard(userId) {
       .maybeSingle(),
 
     supabase.from('seances')
-      .select('id, nom, date, duree_minutes, calories_estimees')
+      .select('id, nom, date, duree_minutes, calories_estimees, muscles_travailles')
       .eq('user_id', userId)
       .order('date', { ascending: false })
       .limit(3),
@@ -74,17 +74,6 @@ async function fetchDashboard(userId) {
   };
 }
 
-function _muscleCounts(seances) {
-  const counts = new Map();
-  for (const s of seances) {
-    // Rangés du plus au moins travaillé dans la séance.
-    (s.muscles_travailles ?? []).forEach((m, i) => {
-      counts.set(m, (counts.get(m) ?? 0) + (i === 0 ? 3 : i < 3 ? 2 : 1));
-    });
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-}
-
 function _buildCtx(prenom, dash) {
   const seancesCount = dash.seancesWeek.length;
   const totalMin     = dash.seancesWeek.reduce((s, x) => s + (x.duree_minutes || 0), 0);
@@ -93,7 +82,7 @@ function _buildCtx(prenom, dash) {
   const goal        = goalOf(dash.frequence);
   const recent      = dash.recent ?? [];
   const limite7     = localKey(addDays(new Date(), -6));
-  const muscles7    = _muscleCounts(recent.filter(s => String(s.date) >= limite7));
+  const muscles7    = poidsMuscles(recent.filter(s => String(s.date) >= limite7));
   const weekDone    = weekDoneCount(recent);
   const streak      = goalStreakWeeks(recent, goal);
   const monthKey    = localKey(new Date()).slice(0, 7);
@@ -154,12 +143,6 @@ function _conseil(ctx) {
   if (!groupe || jours < 2) return { titre: 'Laisse récupérer.', texte: 'Tout a travaillé récemment. Écoute ton corps avant de repartir.' };
   return { titre: _ATTENTE[groupe][0], texte: `${_ATTENTE[groupe][1]} : dernière séance il y a ${jours} jours.` };
 }
-
-const LEGENDE_EFFORT = `
-  <p class="effort-legende">
-    ${[['var(--surface-3)', 'repos'], ['var(--effort-1)', 'un peu'], ['var(--effort-2)', 'bien'], ['var(--effort-3)', 'le plus']]
-      .map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}
-  </p>`;
 
 function _renderCorps(ctx) {
   const { titre, texte } = _conseil(ctx);
@@ -349,11 +332,7 @@ function renderLastSeances(seances) {
   }
   return seances.map((s) => `
     <div class="list-item clickable" data-id="${s.id}">
-      <div class="item-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 16 9"/>
-        </svg>
-      </div>
+      ${miniCorpsHTML(poidsMuscles([s]))}
       <div class="item-body">
         <p class="item-title">${escapeHtml(s.nom) || 'Séance'}</p>
         <p class="item-subtitle">${formatDate(s.date, { weekday: 'long', year: true })}</p>
@@ -363,7 +342,7 @@ function renderLastSeances(seances) {
         ${s.calories_estimees != null ? `<p class="item-meta-secondary">${s.calories_estimees} kcal</p>` : ''}
       </div>
       <button class="icon-btn" data-del-seance="${s.id}" data-del-nom="${escapeHtml(s.nom) || 'Séance'}"
-        aria-label="Supprimer" style="color:var(--color-error);flex-shrink:0">
+        aria-label="Supprimer">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>
         </svg>

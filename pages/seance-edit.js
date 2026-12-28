@@ -68,7 +68,7 @@ function _grouper(rows, biblio) {
     parNom.get(r.exercice_nom).push(r);
   }
   return [...parNom].map(([nom, lignes]) => {
-    const type = _typeDe(biblio.find(e => e.nom === nom)?.type_metrique, lignes);
+    const type = typeDepuisSeries(biblio.find(e => e.nom === nom)?.type_metrique, lignes);
     return {
       nom, type_metrique: type,
       sets: lignes.map(row => ({
@@ -81,7 +81,7 @@ function _grouper(rows, biblio) {
 
 // Type de l'exercice d'après la bibliothèque, sauf si les séries
 // enregistrées disent autre chose (exercice supprimé ou modifié depuis).
-function _typeDe(connu, lignes) {
+export function typeDepuisSeries(connu, lignes) {
   const enDuree = lignes.some(r => r.duree_s != null && r.poids_kg == null && r.repetitions == null);
   if (connu && (connu !== 'kg_reps') === enDuree) return connu;
   if (!enDuree) return DEFAULT_METRIC_TYPE;

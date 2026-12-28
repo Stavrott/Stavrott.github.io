@@ -1,8 +1,9 @@
 import { currentUser }  from '../js/auth.js';
 import { supabase }     from '../js/supabase.js';
 import { escapeHtml, localDateStr } from '../js/utils.js';
-import { bodyMapHTML, highlightMuscles } from '../js/body-map.js';
-import { goalOf, regularityHTML, muscleShares, muscleWeights, muscleBarsHTML, localKey, mondayOf, addDays } from '../js/pulse-ui.js';
+import { silhouetteHTML, LEGENDE_EFFORT } from '../js/body-map.js';
+import { comptesParMuscle, equilibres } from '../js/equilibre.js';
+import { goalOf, regularityHTML, muscleShares, muscleBarsHTML, localKey, mondayOf, addDays } from '../js/pulse-ui.js';
 import { fetchAll, sessionsOf, summarize, fmtNum, fmtDuree, fmtShortDate, ago, lineChartHTML, barsHTML } from '../js/perf.js';
 
 // ── Point d'entrée ────────────────────────────────────────────────────
@@ -119,16 +120,17 @@ async function _renderResumes(section) {
     const fourWeeks = localKey(addDays(mondayOf(), -21));
     const since = localKey(b.prevStart < new Date(fourWeeks) ? b.prevStart : new Date(fourWeeks));
 
-    const [seances, series, { data: profil }, { count: totalCount }, recSeances] = await Promise.all([
-      fetchAll(() => supabase.from('seances').select('id, date, duree_minutes, calories_estimees, muscles_travailles')
+    const [seances, series, { data: profil }, { count: totalCount }, recSeances, biblio] = await Promise.all([
+      fetchAll(() => supabase.from('seances').select('id, date, duree_minutes, calories_estimees')
         .eq('user_id', uid).gte('date', since).order('date', { ascending: true })),
-      fetchAll(() => supabase.from('series').select('poids_kg, repetitions, created_at, type_serie')
+      fetchAll(() => supabase.from('series').select('exercice_nom, poids_kg, repetitions, created_at, type_serie')
         .eq('user_id', uid).gte('created_at', b.prevStart.toISOString()).order('created_at', { ascending: true })),
       supabase.from('profils').select('frequence').eq('user_id', uid).maybeSingle(),
       supabase.from('seances').select('id', { count: 'exact', head: true }).eq('user_id', uid),
       // Colonne facultative seances.records : si elle manque, on s'en passe.
       Promise.resolve(supabase.from('seances').select('date, records').eq('user_id', uid).gte('date', fourWeeks))
         .then(r => r.data ?? []).catch(() => []),
+      import('./exercices.js').then(m => m.getAllExercices()),
     ]);
 
     const goal = goalOf(profil?.frequence);
@@ -159,60 +161,91 @@ async function _renderResumes(section) {
       return { ...bk, value: Math.round(v), title: `${bk.title} — ${n} séance${n > 1 ? 's' : ''}` };
     });
 
-    const counts = new Map();
-    for (const s of cur) for (const m of s.muscles_travailles ?? []) counts.set(m, (counts.get(m) ?? 0) + 1);
-    const shares = muscleShares([...counts.entries()]);
+    const parExo = new Map();
+    for (const s of work.filter(inCur)) parExo.set(s.exercice_nom, (parExo.get(s.exercice_nom) ?? 0) + 1);
+    const comptes = comptesParMuscle([...parExo].map(([nom, n]) => ({ nom, series: n })), biblio);
+    const shares  = muscleShares(comptes);
+    const balances = equilibres(comptes);
+    const { titre, texte } = _constat(balances, cur.length, p);
 
     const recordDays = new Set(recSeances.filter(x => Array.isArray(x.records) && x.records.length).map(x => x.date));
     const regSeances = seances.filter(s => s.date >= fourWeeks);
 
-    const titre = { semaine: 'Cette semaine', mois: b.start.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }), annee: String(b.start.getFullYear()) }[p];
     const seancesLabel = p === 'semaine'
       ? `${cur.length}<span> / ${goal}</span>`
       : `${cur.length}`;
-    const barTitle = { semaine: 'Volume par jour', mois: 'Volume par semaine', annee: 'Volume par mois' }[p];
+    const barTitle = { semaine: 'Poids soulevé par jour', mois: 'Poids soulevé par semaine', annee: 'Poids soulevé par mois' }[p];
 
     body.innerHTML = `
-      <div class="page-section stats-hero">
-        <p class="stats-hero-label">Volume · ${escapeHtml(titre)}</p>
-        <p class="stats-hero-value">${Math.round(volume).toLocaleString('fr-FR')}<span> kg</span></p>
-        ${_delta(volume, volumePrev, p)}
+      <div class="page-section corps-accueil">
+        <h2 class="corps-titre">${titre}</h2>
+        ${silhouetteHTML(comptes)}
+        ${LEGENDE_EFFORT}
+        <p class="corps-texte">${texte}</p>
       </div>
 
+      ${balances.length ? `
+        <div class="page-section balances">
+          <h3 class="section-title">Ton équilibre</h3>
+          ${balances.map(_balanceHTML).join('')}
+          <p class="balances-note">La zone marquée est l’équilibre. Compté en séries, sans l’échauffement.</p>
+        </div>` : ''}
+
       <div class="page-section">
-        <div class="grid-3">
-          <div class="card"><p class="card-title">Séances</p><p class="card-value">${seancesLabel}</p></div>
-          <div class="card"><p class="card-title">Temps</p><p class="card-value">${_fmtTemps(minutes)}</p></div>
-          <div class="card"><p class="card-title">Calories</p><p class="card-value">${calories ? calories.toLocaleString('fr-FR') : '—'}${calories ? '<span> kcal</span>' : ''}</p></div>
-        </div>
+        <dl class="lignes">
+          <div><dt>Séances</dt><dd>${seancesLabel}</dd></div>
+          <div><dt>Temps</dt><dd>${_fmtTemps(minutes)}</dd></div>
+          <div><dt>Poids soulevé</dt><dd>${Math.round(volume).toLocaleString('fr-FR')} <span>kg</span>${_delta(volume, volumePrev, p)}</dd></div>
+          <div><dt>Calories</dt><dd>${calories ? `${calories.toLocaleString('fr-FR')} <span>kcal</span>` : '—'}</dd></div>
+        </dl>
       </div>
 
       <div class="page-section">
         <h3 class="section-title" style="margin-bottom:var(--space-3)">${barTitle}</h3>
-        <div class="card" style="padding:var(--space-4)">${barsHTML(buckets, { fmt: (v) => v >= 1000 ? `${fmtNum(v / 1000)} t` : `${v} kg` })}</div>
+        ${barsHTML(buckets, { fmt: (v) => v >= 1000 ? `${fmtNum(v / 1000)} t` : `${v} kg` })}
       </div>
 
-      <div class="page-section">
-        <h3 class="section-title" style="margin-bottom:var(--space-3)">Muscles travaillés</h3>
-        ${shares.length ? `
-          <div class="card" style="padding:var(--space-4)">
-            ${bodyMapHTML('stats-periode')}
-            <div style="margin-top:var(--space-4)">${muscleBarsHTML(shares)}</div>
-          </div>` : `<div class="card"><p class="stats-empty">Aucune séance sur cette période pour l’instant.</p></div>`}
-      </div>
+      ${shares.length ? `
+        <div class="page-section">
+          <h3 class="section-title" style="margin-bottom:var(--space-3)">Muscle par muscle</h3>
+          ${muscleBarsHTML(shares)}
+        </div>` : ''}
 
       <div class="page-section">
         <h3 class="section-title" style="margin-bottom:var(--space-3)">Régularité · 4 dernières semaines</h3>
-        <div class="card">${regularityHTML(regSeances, goal, recordDays)}</div>
+        ${regularityHTML(regSeances, goal, recordDays)}
       </div>
 
       <p class="stats-total">${totalCount ?? 0} séance${(totalCount ?? 0) > 1 ? 's' : ''} depuis le début</p>`;
-
-    if (shares.length) highlightMuscles(body, shares.map(x => x.group), 'stats-periode', muscleWeights(shares));
   } catch (e) {
     console.warn('[stats]', e);
     body.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-6)">Erreur de chargement</p>`;
   }
+}
+
+// Ce que la période dit du corps. Sous trois séances, une journée de jambes
+// suffirait à crier au déséquilibre : on se contente alors de compter.
+const _SEANCES_MIN = 3;
+
+function _constat(balances, nb, p) {
+  const quand = { semaine: 'cette semaine', mois: 'ce mois-ci', annee: 'cette année' }[p];
+  if (!nb) return { titre: `Rien encore ${quand}.`, texte: 'Les muscles travaillés se coloreront ici.' };
+  if (nb < _SEANCES_MIN || !balances.length) {
+    return { titre: `${nb} séance${nb > 1 ? 's' : ''} ${quand}.`, texte: 'C’est encore peu pour juger ton équilibre.' };
+  }
+  const pire = [...balances].sort((x, y) => y.ecart - x.ecart)[0];
+  if (!pire.ecart) return { titre: 'Ton corps est équilibré.', texte: 'Continue comme ça.' };
+  return { titre: pire.message[0], texte: pire.message[1] };
+}
+
+function _balanceHTML(b) {
+  return `
+    <div class="balance ${b.ecart ? 'is-ecart' : ''}">
+      <p><span>${b.a} <b>${b.part} %</b></span><span><b>${100 - b.part} %</b> ${b.b}</span></p>
+      <div class="balance-axe" aria-hidden="true">
+        <i style="left:${b.min}%;width:${b.max - b.min}%"></i><s style="left:${b.part}%"></s>
+      </div>
+    </div>`;
 }
 
 function _periodSwitch(p) {
@@ -387,15 +420,11 @@ async function _renderProgression(section) {
       const first = r.sessions[0], last = r.sessions.at(-1);
       const gain = Math.round((last.maxPoids - first.maxPoids) * 10) / 10;
       chartEl.innerHTML = `
-        <div class="grid-2" style="margin-bottom:var(--space-4)">
-          <div class="card"><p class="card-title">Charge max</p><p class="card-value">${fmtNum(r.best.poids)}<span> kg</span></p></div>
-          <div class="card"><p class="card-title">Depuis le début</p>
-            <p class="card-value" style="color:${gain >= 0 ? 'var(--color-success)' : 'var(--color-error)'}">${gain >= 0 ? '+' : ''}${fmtNum(gain)}<span> kg</span></p></div>
-        </div>
-        <div class="card" style="padding:var(--space-4)">
-          <p class="card-title" style="margin-bottom:var(--space-3)">Charge maximale par séance</p>
+        <h2 class="ecran-titre">${gain > 0 ? `${fmtNum(gain)} kg de plus qu’au début.` : gain < 0 ? `${fmtNum(-gain)} kg de moins qu’au début.` : 'Même charge qu’au début.'}</h2>
+        <div>
+          <p class="corps-date" style="margin-bottom:var(--space-3)">Charge maximale par séance</p>
           ${lineChartHTML(r.sessions.map(g => ({ t: g.t, y: g.maxPoids })), { fmt: (y) => `${fmtNum(y)} kg` })}
-          <p class="stats-foot">${r.count} séance${r.count > 1 ? 's' : ''} · ${fmtShortDate(first.date)} → ${fmtShortDate(last.date)}</p>
+          <p class="stats-foot">Record ${fmtNum(r.best.poids)} kg · ${r.count} séance${r.count > 1 ? 's' : ''} · ${fmtShortDate(first.date)} → ${fmtShortDate(last.date)}</p>
         </div>`;
     };
     select.addEventListener('change', () => draw(select.value));

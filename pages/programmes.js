@@ -13,6 +13,8 @@ import { METRIC_TYPES, DEFAULT_METRIC_TYPE, metricFields } from '../js/metrics.j
 import { setTypeOf }              from '../js/set-types.js';
 import { openRoutineBuilder }     from './routine-builder.js';
 import { openRoutineView }        from './routine-view.js';
+import { miniCorpsHTML }         from '../js/body-map.js';
+import { comptesParMuscle }      from '../js/equilibre.js';
 import { renderCoaching }         from './coaching.js';
 
 // ── Programmes prédéfinis ─────────────────────────────────────────────
@@ -213,6 +215,16 @@ export async function lancerSeanceProgramme(prog, di) {
 let _section = null;
 let _tab     = 'mine';
 let _progs   = [];
+let _biblio  = [];
+
+// Import différé : exercices.js est volumineux et sert surtout aux silhouettes.
+async function _chargerBiblio() {
+  const { getAllExercices } = await import('./exercices.js');
+  _biblio = await getAllExercices();
+}
+
+const _corpsDe = exercices => miniCorpsHTML(comptesParMuscle(
+  exercices.map(ex => (typeof ex === 'string' ? { nom: ex, series: 3 } : { nom: ex.nom, series: ex.series?.length ?? 0 })), _biblio));
 
 export async function loadProgrammes(section, { tab } = {}) {
   _section = section;
@@ -251,20 +263,23 @@ async function _renderMine() {
   const content = _section.querySelector('#prog-content');
   content.innerHTML = _skeletonList();
   try {
-    _progs = await fetchProgrammes();
+    [_progs] = await Promise.all([fetchProgrammes(), _chargerBiblio()]);
   } catch {
     content.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-6)">Erreur de chargement</p>`;
     return;
   }
 
+  const auj = (new Date().getDay() + 6) % 7;
+  const prevue = _progs.flatMap(p => p.structure).find(j => j.joursSemaine.includes(auj));
   content.innerHTML = `
     ${_progs.length
-      ? `<div class="prog-list">${_progs.map(_progCardHTML).join('')}</div>`
+      ? `<h2 class="ecran-titre">${prevue ? `Aujourd’hui, ${escapeHtml(prevue.nom)}.` : 'Choisis ta séance.'}</h2>
+         <div class="prog-list">${_progs.map(_progCardHTML).join('')}</div>`
       : emptyState(
           `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`,
           'Aucun programme',
           'Crée ton programme, ou pars d’un modèle (PPL, Full Body, 5×5).', null, null)}
-    <button class="btn btn-primary btn-full" data-action="new-prog" style="margin-top:var(--space-4)">${_SVG_PLUS} Créer un programme</button>
+    <button class="btn ${_progs.length ? 'btn-secondary' : 'btn-primary'} btn-full" data-action="new-prog" style="margin-top:var(--space-4)">${_SVG_PLUS} Créer un programme</button>
     ${_progs.length ? '' : `<button class="btn btn-secondary btn-full" data-action="go-models" style="margin-top:var(--space-2)">Partir d’un modèle</button>`}`;
 
   content.onclick = _onMineClick;
@@ -293,8 +308,9 @@ function _dayRowHTML(p, j, di) {
   const nbSeries = j.exercices.reduce((a, ex) => a + (ex.series?.length ?? 0), 0);
   const jours    = (j.joursSemaine ?? []).slice().sort().map(d => JOURS_COURTS[d]).join(' · ');
   const last     = di === p.structure.length - 1;
+  const prevue   = j.joursSemaine.includes((new Date().getDay() + 6) % 7);
   return `
-    <div class="prog-day">
+    <div class="prog-day ${prevue ? 'is-prevue' : ''}">
       <div class="prog-day-move">
         <button class="icon-btn" data-action="move-day" data-pid="${p.id}" data-di="${di}" data-dir="-1"
           aria-label="Monter ${escapeHtml(j.nom)}" ${di === 0 ? 'disabled' : ''}>${_SVG_UP}</button>
@@ -302,8 +318,11 @@ function _dayRowHTML(p, j, di) {
           aria-label="Descendre ${escapeHtml(j.nom)}" ${last ? 'disabled' : ''}>${_SVG_DOWN}</button>
       </div>
       <button class="prog-day-body" data-action="view-day" data-pid="${p.id}" data-di="${di}">
+        ${_corpsDe(j.exercices)}
+        <span class="prog-day-texte">
         <span class="prog-day-name">${escapeHtml(j.nom)}</span>
         <span class="prog-day-meta">${nbEx} exercice${nbEx > 1 ? 's' : ''} · ${nbSeries} série${nbSeries > 1 ? 's' : ''}${jours ? ` · ${jours}` : ''}</span>
+        </span>
       </button>
       <button class="prog-day-play" data-action="launch-day" data-pid="${p.id}" data-di="${di}" aria-label="Lancer ${escapeHtml(j.nom)}">${_SVG_PLAY}</button>
     </div>`;
@@ -391,7 +410,7 @@ function _openProgEditor(prog) {
               <div class="pe-day">
                 <div class="pe-day-head">
                   <span class="pe-day-name">${escapeHtml(j.nom)}</span>
-                  <button type="button" class="icon-btn" data-remove-day="${di}" aria-label="Retirer ${escapeHtml(j.nom)}" style="color:var(--color-error)">
+                  <button type="button" class="icon-btn" data-remove-day="${di}" aria-label="Retirer ${escapeHtml(j.nom)}">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
                   </button>
                 </div>
@@ -507,19 +526,20 @@ function _openProgEditor(prog) {
 
 // ── Modèles ───────────────────────────────────────────────────────────
 
-function _renderModels() {
+async function _renderModels() {
   const content = _section.querySelector('#prog-content');
+  await _chargerBiblio();
+  if (!content.isConnected) return;
   content.innerHTML = `
-    <p style="font-size:var(--font-size-sm);color:var(--text-secondary);margin-bottom:var(--space-4)">
-      Copie un modèle dans tes programmes, puis ajuste les séances à ta guise.
-    </p>
-    <div style="display:flex;flex-direction:column;gap:var(--space-3)">
+    <h2 class="ecran-titre">Pars d’un modèle.</h2>
+    <p class="corps-date" style="margin-bottom:var(--space-3)">Copie-le dans tes programmes, puis ajuste les séances.</p>
+    <div class="prog-list">
       ${PREDEFINED.map(p => `
         <button class="prog-model" data-slug="${p.slug}">
-          <span class="prog-model-badge">${escapeHtml(p.badge)}</span>
           <span class="prog-model-title">${escapeHtml(p.nom)}</span>
           <span class="prog-model-desc">${escapeHtml(p.description)}</span>
-          <span class="prog-model-meta">${p.jours.length} séances</span>
+          <span class="prog-model-corps">${p.jours.map(j => _corpsDe(j.exercices)).join('')}</span>
+          <span class="prog-model-meta">${escapeHtml(p.badge)} · ${p.jours.length} séances</span>
         </button>`).join('')}
     </div>`;
 

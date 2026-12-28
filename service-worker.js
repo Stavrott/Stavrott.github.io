@@ -24,6 +24,7 @@ const STATIC_ASSETS = [
   '/js/calories.js',
   '/js/body-map.js',
   '/js/charge.js',
+  '/js/equilibre.js',
   '/js/exercisedb.js',
   '/js/quick-launch.js',
   '/js/active-bar.js',
