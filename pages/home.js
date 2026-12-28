@@ -2,13 +2,13 @@ import { currentUser, getUserPrenom } from '../js/auth.js';
 import { getPlanning, getPlanningCached, savePlanning, JOURS_COURTS, JOURS_LONGS } from '../js/reminders.js';
 import { supabase }                   from '../js/supabase.js';
 import { navigate }                   from '../js/router.js';
-import { formatDate, getGreeting, todayStr, formatDuration, showToast, confirmDialog, escapeHtml, openModal, closeModal, localDateStr } from '../js/utils.js';
+import { formatDate, todayStr, formatDuration, showToast, confirmDialog, escapeHtml, openModal, closeModal, localDateStr } from '../js/utils.js';
 import { fetchAll }                   from '../js/perf.js';
 import { openQuickLaunchModal }       from '../js/quick-launch.js';
-import { bodyMapHTML, highlightMuscles, groupsFromMuscleNames } from '../js/body-map.js';
+import { silhouetteHTML, groupsFromMuscleNames } from '../js/body-map.js';
 import {
   goalOf, goalRingHTML, goalLabel, weekDoneCount, weekStripHTML, goalStreakWeeks, GOAL_LEVELS,
-  muscleShares, muscleWeights, muscleBarsHTML, formatKg, localKey, mondayOf, addDays,
+  formatKg, localKey, mondayOf, addDays,
 } from '../js/pulse-ui.js';
 
 // ── Données du tableau de bord ────────────────────────────────────────
@@ -45,7 +45,7 @@ async function fetchDashboard(userId) {
       .limit(3),
 
     supabase.from('seances')
-      .select('date')
+      .select('date, muscles_travailles')
       .eq('user_id', userId)
       .gte('date', since),
 
@@ -77,9 +77,10 @@ async function fetchDashboard(userId) {
 function _muscleCounts(seances) {
   const counts = new Map();
   for (const s of seances) {
-    for (const m of s.muscles_travailles ?? []) {
-      counts.set(m, (counts.get(m) ?? 0) + 1);
-    }
+    // Rangés du plus au moins travaillé dans la séance.
+    (s.muscles_travailles ?? []).forEach((m, i) => {
+      counts.set(m, (counts.get(m) ?? 0) + (i === 0 ? 3 : i < 3 ? 2 : 1));
+    });
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
 }
@@ -88,18 +89,19 @@ function _buildCtx(prenom, dash) {
   const seancesCount = dash.seancesWeek.length;
   const totalMin     = dash.seancesWeek.reduce((s, x) => s + (x.duree_minutes || 0), 0);
   const weekCalories = dash.seancesWeek.reduce((s, x) => s + (x.calories_estimees || 0), 0);
-  const weekMuscles  = _muscleCounts(dash.seancesWeek);
 
   const goal        = goalOf(dash.frequence);
   const recent      = dash.recent ?? [];
+  const limite7     = localKey(addDays(new Date(), -6));
+  const muscles7    = _muscleCounts(recent.filter(s => String(s.date) >= limite7));
   const weekDone    = weekDoneCount(recent);
   const streak      = goalStreakWeeks(recent, goal);
   const monthKey    = localKey(new Date()).slice(0, 7);
   const monthCount  = new Set(recent.map(s => String(s.date)).filter(d => d.startsWith(monthKey))).size;
   const monthVolume = (dash.seriesMonth ?? []).reduce((t, x) => t + (Number(x.poids_kg) || 0) * (Number(x.repetitions) || 0), 0);
 
-  return { prenom, dash, seancesCount, totalMin, weekCalories, weekMuscles,
-           goal, recent, weekDone, streak, monthCount, monthVolume };
+  return { prenom, dash, seancesCount, totalMin, weekCalories,
+           goal, recent, muscles7, weekDone, streak, monthCount, monthVolume };
 }
 
 // ── Widgets de l'accueil ────────────────────────────────────────────────
@@ -108,48 +110,66 @@ function _buildCtx(prenom, dash) {
 // détails de mise en page de chacun.
 
 const WIDGETS = {
-  greeting:       { label: 'Salutation',              render: _renderGreeting },
+  corps:          { label: 'Ton corps',               render: _renderCorps },
   goal:           { label: 'Objectif de la semaine',  render: _renderGoal },
   highlights:     { label: 'Chiffres clés',           render: _renderHighlights },
   'start-button': { label: 'Bouton démarrer',         render: _renderStartButton },
-  muscles:        { label: 'Muscles travaillés',      render: _renderMuscles },
   'last-seances': { label: 'Dernières séances',       render: _renderLastSeancesWidget },
 };
 
-// Disposition « Pulse » : l'objectif hebdo en tête, puis l'action, puis
-// le détail. Les anciens blocs restent disponibles dans Personnaliser.
+// Le corps en tête, puis l'action, puis l'objectif et le détail. Les anciens blocs restent disponibles dans Personnaliser.
 const DEFAULT_LAYOUT = [
-  { id: 'greeting',      hidden: false },
-  { id: 'goal',          hidden: false },
+  { id: 'corps',         hidden: false },
   { id: 'start-button',  hidden: false },
+  { id: 'goal',          hidden: false },
   { id: 'highlights',    hidden: false },
   { id: 'last-seances',  hidden: false },
-  { id: 'muscles',       hidden: false },
 ];
 // « Activité de la semaine » (doublon de la bande de jours de l'objectif)
 // et « Raccourcis » (doublon de la navigation du bas) ont été retirés :
 // une disposition enregistrée qui les contient les ignore simplement.
+// « Salutation » et « Muscles travaillés » sont réunis dans « Ton corps ».
 // « Stats de la semaine » est fusionné dans « Chiffres clés ».
 
-function _renderGreeting(ctx) {
-  return `
-    <div class="page-section" data-widget="greeting">
-      <h2 style="font-size:var(--font-size-xl);font-weight:700;margin-bottom:2px">
-        ${getGreeting()}, ${escapeHtml(ctx.prenom)}
-      </h2>
-      <p style="color:var(--text-secondary);font-size:var(--font-size-sm)">
-        ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
-      </p>
-    </div>`;
+// Quel grand groupe attend son tour : parmi ceux déjà travaillés ces douze
+// dernières semaines, celui dont la dernière séance est la plus ancienne.
+const _ATTENTE = {
+  Jambes:   ['Tes jambes t’attendent.', 'Tes jambes'],
+  Dos:      ['Ton dos t’attend.',       'Ton dos'],
+  Poitrine: ['Tes pectoraux t’attendent.', 'Tes pectoraux'],
+};
+
+function _conseil(ctx) {
+  if (!ctx.recent.length) return { titre: `Bonjour ${ctx.prenom}.`, texte: 'Fais ta première séance : les muscles travaillés se coloreront ici.' };
+  const dernier = new Map();
+  for (const s of ctx.recent) for (const g of groupsFromMuscleNames(s.muscles_travailles)) {
+    if (_ATTENTE[g] && (dernier.get(g) ?? '') < String(s.date)) dernier.set(g, String(s.date));
+  }
+  const auj = localKey(new Date());
+  const fait = ctx.recent.some(s => String(s.date) === auj);
+  const [groupe, date] = [...dernier].sort((a, b) => a[1].localeCompare(b[1]))[0] ?? [];
+  const jours = date ? Math.round((new Date(`${auj}T12:00`) - new Date(`${date}T12:00`)) / 86400000) : 0;
+  if (fait) return { titre: 'Séance faite, récupère.', texte: ctx.weekDone >= ctx.goal ? 'Ton objectif de la semaine est atteint.' : `${ctx.weekDone} sur ${ctx.goal} cette semaine.` };
+  if (ctx.weekDone >= ctx.goal) return { titre: 'Semaine faite.', texte: 'Ton objectif est atteint. Une séance de plus, ou du repos.' };
+  if (!groupe || jours < 2) return { titre: 'Laisse récupérer.', texte: 'Tout a travaillé récemment. Écoute ton corps avant de repartir.' };
+  return { titre: _ATTENTE[groupe][0], texte: `${_ATTENTE[groupe][1]} : dernière séance il y a ${jours} jours.` };
 }
 
-function _renderMuscles(ctx) {
-  if (!ctx.weekMuscles.length) return '';
+const LEGENDE_EFFORT = `
+  <p class="effort-legende">
+    ${[['var(--surface-3)', 'repos'], ['var(--effort-1)', 'un peu'], ['var(--effort-2)', 'bien'], ['var(--effort-3)', 'le plus']]
+      .map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}
+  </p>`;
+
+function _renderCorps(ctx) {
+  const { titre, texte } = _conseil(ctx);
   return `
-    <div class="card page-section" data-widget="muscles" style="padding:var(--space-4)">
-      <p class="card-title" style="margin-bottom:var(--space-3)">Muscles travaillés cette semaine</p>
-      ${bodyMapHTML('home')}
-      <div style="margin-top:var(--space-4)">${muscleBarsHTML(muscleShares(ctx.weekMuscles))}</div>
+    <div class="page-section corps-accueil" data-widget="corps">
+      <p class="corps-date">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      <h2 class="corps-titre">${escapeHtml(titre)}</h2>
+      ${silhouetteHTML(ctx.muscles7)}
+      ${LEGENDE_EFFORT}
+      <p class="corps-texte">${escapeHtml(texte)} Le corps montre tes 7 derniers jours.</p>
     </div>`;
 }
 
@@ -397,7 +417,7 @@ async function _saveLayout(layout) {
 
 function _customizeButtonHTML() {
   return `
-    <div style="display:flex;justify-content:flex-end;margin-bottom:var(--space-1)">
+    <div class="accueil-regler">
       <button id="btn-customize-home" class="icon-btn" aria-label="Personnaliser l'accueil">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px">
           <circle cx="12" cy="12" r="3"/>
@@ -457,11 +477,6 @@ function _render() {
     .join('');
 
   _section.innerHTML = _customizeButtonHTML() + widgetsHtml;
-
-  if (_section.querySelector('[data-widget="muscles"]')) {
-    const shares = muscleShares(_dashCtx.weekMuscles);
-    highlightMuscles(_section, shares.map(x => x.group), 'home', muscleWeights(shares));
-  }
 
   _bindNormalEvents();
 }
