@@ -1,0 +1,94 @@
+// Recherche d'aliments. Deux sources :
+// - la table Ciqual (Anses), embarquée : aliments bruts et plats courants, hors ligne ;
+// - Open Food Facts : produits de marque. Le mot cherché part chez eux, donc
+//   seulement sur un appui, jamais à la frappe (ils bloquent au-delà de 10 par minute).
+// Un aliment : { nom, marque?, cal, p, g, l }, pour 100 g.
+
+const OFF = 'https://search.openfoodfacts.org/search';
+
+export const normalise = s => String(s).toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const _mots = s => normalise(s).split(/[^a-z0-9%]+/).filter(Boolean);
+// « pâtes » garde son s, sinon la recherche tombe sur les pâtés.
+const _singulier = m => m.length > 3 && m !== 'pates' ? m.replace(/[sx]$/, '') : m;
+const _VIDES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'au', 'aux', 'et', 'en', 'un', 'une', 'd', 'l', 'a']);
+// Précisions qui ne doivent pas faire reculer un aliment courant, et « cuit »
+// juste après « cru » : on pèse l'un ou l'autre.
+const _PRECISIONS = /, (sans sel ajoute|chair (sans|et) peau|viande(?= ))|\(aliment moyen\)/g;
+const _poids = n => n.replace(_PRECISIONS, '').length / 100 + (_RARE.test(n) ? 3 : 0) - (/\b(cuit|grill|roti)/.test(n) ? 0.1 : 0);
+const _RARE = /poudre|deshydrat|martinique|guadeloupe|reunion|infantile|bebe|preemballe/;
+
+let _table = null;
+export function chargerCiqual() {
+  _table ??= fetch('/data/ciqual.json').then(r => {
+    if (!r.ok) throw new Error('ciqual');
+    return r.json();
+  }).then(lignes => lignes.map(([nom, cal, p, g, l]) => ({ nom, cal, p, g, l, mots: _mots(nom), poids: _poids(normalise(nom)) })))
+    .catch(e => { _table = null; throw e; });
+  return _table;
+}
+
+// Tous les mots cherchés doivent commencer un mot du nom. En tête : les noms
+// qui commencent par la recherche, puis les plus courts.
+export function chercherDans(table, texte, max = 12) {
+  let cherches = _mots(texte).filter(m => !_VIDES.has(m)).map(_singulier);
+  // On dit « blanc de poulet », la table dit « filet ».
+  if (cherches.includes('poulet') || cherches.includes('dinde')) cherches = cherches.map(m => m === 'blanc' ? 'filet' : m);
+  if (!cherches.length || cherches.join('').length < 2) return [];
+  const trouves = [];
+  for (const a of table) {
+    let points = a.poids, ok = true;
+    for (const c of cherches) {
+      const i = a.mots.findIndex(m => m.startsWith(c));
+      if (i < 0) { ok = false; break; }
+      points += Math.min(i, 5) + (_singulier(a.mots[i]) === c ? 0 : 4);
+    }
+    if (ok) trouves.push([points, a]);
+  }
+  return trouves.sort((x, y) => x[0] - y[0]).slice(0, max).map(([, a]) => a);
+}
+
+const _positif = v => { const n = parseFloat(v); return n >= 0 ? n : null; };
+
+// Ce sont des fiches remplies par des volontaires : sans énergie ni macros
+// plausibles pour 100 g, la fiche est écartée.
+export function lireProduit(h) {
+  const n = h?.nutriments ?? {};
+  const kj = _positif(n['energy-kj_100g']);
+  const cal = _positif(n['energy-kcal_100g']) ?? (kj === null ? null : kj / 4.184);
+  const p = _positif(n.proteins_100g), g = _positif(n.carbohydrates_100g), l = _positif(n.fat_100g);
+  // Le poids du paquet en fin de nom (« 4x100g ») se confondrait avec la quantité mangée.
+  const nom = [h?.product_name_fr, h?.product_name].find(x => typeof x === 'string' && x.trim())
+    ?.trim().replace(/^(.*?\S)[\s,-]+(?:\d+\s?x\s?)?\d+(?:[.,]\d+)?\s?(?:g|gr|kg|ml|cl|l)$/i, '$1');
+  if (!nom || [cal, p, g, l].includes(null) || cal > 950 || p + g + l > 105) return null;
+  // Les marques arrivent sous la forme ["xx:Yoplait"].
+  const marque = String([h.brands].flat()[0] ?? '').replace(/^[a-z]{2}:/, '').trim();
+  return { nom, marque: normalise(nom).includes(normalise(marque)) ? '' : marque, cal, p, g, l };
+}
+
+export async function chercherProduits(texte, max = 12) {
+  // Seulement des lettres et des chiffres : le reste est de la syntaxe pour leur moteur.
+  const q = texte.toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim();
+  if (!q) return [];
+  const url = `${OFF}?${new URLSearchParams({ q: `${q} countries:"en:france"`, langs: 'fr,en', page_size: 30, fields: 'product_name,product_name_fr,brands,nutriments' })}`;
+  const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error(`Open Food Facts ${r.status}`);
+  const vus = new Set();
+  return ((await r.json()).hits ?? []).map(lireProduit).filter(a => {
+    const cle = a && normalise(`${a.nom}|${a.marque}`);
+    return a && !vus.has(cle) && vus.add(cle);
+  }).slice(0, max);
+}
+
+// Total d'une liste de { aliment, grammes }.
+export function totalAliments(choisis) {
+  const t = { cal: 0, p: 0, g: 0, l: 0 };
+  for (const { aliment, grammes } of choisis) for (const k in t) t[k] += aliment[k] * grammes / 100;
+  return t;
+}
+
+// « Poulet, filet sans peau grillé » et « Riz blanc, cuit » → « Poulet, riz blanc »
+export function nomDuRepas(choisis) {
+  const noms = [...new Set(choisis.map(c => c.aliment.nom.split(/[,(]/)[0].trim() || c.aliment.nom))];
+  return noms.map((n, i) => i ? n[0].toLowerCase() + n.slice(1) : n).join(', ').slice(0, 80);
+}

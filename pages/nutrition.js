@@ -6,6 +6,7 @@ import { calcIMC, imcCategorie, calcMetabolismeBase, calcDepenseTotale, calcCalo
 import { navigate } from '../js/router.js';
 import { corpsRempliHTML } from '../js/body-map.js';
 import { localKey, addDays } from '../js/pulse-ui.js';
+import { chargerCiqual, chercherDans, chercherProduits, totalAliments, nomDuRepas } from '../js/aliments.js';
 
 export async function loadNutrition(section) {
   section.innerHTML = `
@@ -199,6 +200,10 @@ function ouvrirPrise(section, date, prise = null) {
     title: prise ? 'Corriger' : 'Ajouter ce que tu as mangé',
     body: `
       <div class="prise-form">
+        <div class="form-group"><label class="form-label" for="alim-q">Chercher un aliment</label>
+          <input class="form-input" id="alim-q" type="search" maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="Poulet, riz, skyr…">
+          <div id="alim-resultats" aria-live="polite"></div>
+          <div id="alim-choisis"></div></div>
         ${prise ? '' : '<div class="form-group" id="prise-recentes" hidden><p class="form-label">Remettre la même chose</p><div class="choix"></div></div>'}
         <div class="form-group"><label class="form-label" for="prise-nom">Quoi</label>
           <input class="form-input" id="prise-nom" type="text" maxlength="80" value="${escapeHtml(prise?.nom ?? '')}" placeholder="Poulet riz, café, barre…">
@@ -226,6 +231,8 @@ function ouvrirPrise(section, date, prise = null) {
     if (b) el('prise-nom').value = b.dataset.nom;
   });
 
+  const recherche = _brancherRecherche(el);
+
   if (!prise) _recentes().then(liste => {
     const bloc = el('prise-recentes');
     if (!bloc || !liste.length) return;
@@ -235,6 +242,7 @@ function ouvrirPrise(section, date, prise = null) {
     bloc.addEventListener('click', e => {
       const r = liste[e.target.closest('[data-i]')?.dataset.i];
       if (!r) return;
+      recherche.vider(); // la prise remise remplace ce qui était choisi
       el('prise-nom').value = r.nom;
       for (const [id, k] of [['prise-cal', 'calories'], ['prise-prot', 'proteines'], ['prise-gluc', 'glucides'], ['prise-lip', 'lipides']]) el(id).value = _nombre(r[k]);
     });
@@ -272,6 +280,106 @@ function ouvrirPrise(section, date, prise = null) {
       showToast('Erreur lors de la suppression', 'error');
     }
   });
+}
+
+// Recherche d'aliments : chaque aliment choisi a sa quantité, et les totaux
+// du formulaire suivent. On n'ajoute que la différence, pour garder ce qui a
+// été saisi à la main ou ce que contenait déjà la prise corrigée.
+function _brancherRecherche(el) {
+  const champ = el('alim-q'), zone = el('alim-resultats'), liste = el('alim-choisis');
+  const CHAMPS = { cal: 'prise-cal', p: 'prise-prot', g: 'prise-gluc', l: 'prise-lip' };
+  let choisis = [], proposes = [], compte = totalAliments([]), nomAuto = '', demande = 0;
+
+  const reporter = () => {
+    const total = totalAliments(choisis);
+    const ligneTotal = liste.querySelector('.alim-total');
+    if (ligneTotal) ligneTotal.textContent = `En tout : ${_n(total.cal)} kcal, ${_n(total.p)} g de protéines`;
+    const lu = k => parseFloat(el(CHAMPS[k]).value) || 0;
+    // Calories vides : elles valent celles des macros, comme à l'enregistrement.
+    const avant = { cal: el('prise-cal').value.trim() === '' ? lu('p') * 4 + lu('g') * 4 + lu('l') * 9 : lu('cal'), p: lu('p'), g: lu('g'), l: lu('l') };
+    for (const k in CHAMPS) {
+      const v = Math.max(0, avant[k] - compte[k] + total[k]);
+      // Le compte garde l'arrondi affiché, sinon l'écart grossit à chaque chiffre tapé.
+      const affiche = k === 'cal' ? Math.round(v) : Math.round(v * 10) / 10;
+      el(CHAMPS[k]).value = affiche;
+      compte[k] = total[k] + affiche - v;
+    }
+    const nom = el('prise-nom');
+    if (!nom.value.trim() || nom.value === nomAuto) nom.value = nomAuto = nomDuRepas(choisis);
+  };
+
+  const kcal = c => `${_n(c.aliment.cal * c.grammes / 100)} kcal`;
+  const dessiner = () => {
+    liste.innerHTML = choisis.map((c, i) => `
+      <div class="alim-choisi" data-i="${i}">
+        <span>${escapeHtml(c.aliment.nom)}<small>${kcal(c)}</small></span>
+        <label><input class="form-input" type="number" inputmode="decimal" min="0" max="5000" step="any" value="${c.grammes}" aria-label="Quantité en grammes, ${escapeHtml(c.aliment.nom)}"> g</label>
+        <button type="button" data-retirer aria-label="Retirer ${escapeHtml(c.aliment.nom)}">×</button>
+      </div>`).join('') + (choisis.length > 1 ? '<p class="alim-total"></p>' : '');
+  };
+
+  const montrer = (aliments, texte, { enLigne = false, message = '' } = {}) => {
+    proposes = aliments;
+    zone.innerHTML = `
+      ${enLigne ? '' : `<button type="button" class="lien" data-marques>Chercher « ${escapeHtml(texte)} » dans les marques</button>`}
+      <p class="focus-hint">${message || (enLigne ? 'Calories pour 100 g.' : 'Calories pour 100 g. Cru ou cuit : prends ce que tu pèses.')}</p>
+      ${aliments.map((a, i) => `
+        <button type="button" class="alim-ligne" data-i="${i}">
+          <span>${escapeHtml(a.nom)}${a.marque ? `<small>${escapeHtml(a.marque)}</small>` : ''}</span>
+          <b>${_n(a.cal)} kcal</b></button>`).join('')}
+      <p class="focus-hint">${enLigne ? 'Source : Open Food Facts, fiches remplies par des volontaires.'
+        : 'Source : Ciqual 2025, Anses. La recherche dans les marques envoie le mot à Open Food Facts.'}</p>`;
+  };
+
+  const chercher = async () => {
+    const moi = ++demande, texte = champ.value.trim();
+    if (texte.length < 2) { zone.innerHTML = ''; return; }
+    try {
+      const trouves = chercherDans(await chargerCiqual(), texte);
+      if (moi === demande) montrer(trouves, texte, { message: trouves.length ? '' : 'Rien dans les aliments courants. Essaie un mot plus simple ou les marques.' });
+    } catch {
+      if (moi === demande) montrer([], texte, { message: 'La liste des aliments n’a pas pu être chargée.' });
+    }
+  };
+  champ.addEventListener('input', chercher);
+  champ.addEventListener('keydown', e => { if (e.key === 'Enter') champ.blur(); });
+
+  zone.addEventListener('click', async e => {
+    if (e.target.closest('[data-marques]')) {
+      const moi = ++demande, texte = champ.value.trim();
+      e.target.closest('button').disabled = true;
+      e.target.closest('button').textContent = 'Recherche en cours…';
+      try {
+        const trouves = await chercherProduits(texte);
+        if (moi === demande) montrer(trouves, texte, { enLigne: true, message: trouves.length ? '' : 'Aucun produit avec ses valeurs complètes.' });
+      } catch {
+        if (moi === demande) montrer([], texte, { message: navigator.onLine ? 'Open Food Facts ne répond pas. Réessaie dans une minute.' : 'Tu es hors ligne : seuls les aliments courants sont disponibles.' });
+      }
+      return;
+    }
+    const aliment = proposes[e.target.closest('[data-i]')?.dataset.i];
+    if (!aliment) return;
+    demande++;
+    choisis.push({ aliment, grammes: 100 });
+    champ.value = ''; zone.innerHTML = '';
+    dessiner(); reporter();
+    const quantite = liste.querySelector('.alim-choisi:last-of-type input');
+    quantite.focus(); quantite.select();
+  });
+
+  liste.addEventListener('input', e => {
+    const ligne = e.target.closest('[data-i]'), c = choisis[ligne.dataset.i];
+    c.grammes = Math.min(5000, Math.max(0, parseFloat(e.target.value) || 0));
+    ligne.querySelector('small').textContent = kcal(c);
+    reporter();
+  });
+  liste.addEventListener('click', e => {
+    if (!e.target.closest('[data-retirer]')) return;
+    choisis.splice(e.target.closest('[data-i]').dataset.i, 1);
+    dessiner(); reporter();
+  });
+
+  return { vider() { choisis = []; compte = totalAliments([]); nomAuto = ''; dessiner(); } };
 }
 
 const _nombre = x => x == null ? '' : String(Number(x));

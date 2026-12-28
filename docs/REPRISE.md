@@ -99,7 +99,12 @@ avant des cuisses 35 à 65 %. Aucun avis sous trois séances.
 
 **Reste à mettre à la charte** : Coaching, l'éditeur de séance et l'inscription.
 
-**Ensuite** : badges, valeurs réelles de la salle, pas / sommeil / poids, recherche d'aliments, calories adaptatives.
+**Recherche d'aliments** (`js/aliments.js`, formulaire de `pages/nutrition.js`) : à la frappe dans
+`data/ciqual.json` (table Ciqual 2025 de l'Anses, Licence Ouverte Etalab 2.0, hors ligne, fabriquée par
+`outils/ciqual.py`) ; dans les marques sur un appui, par Open Food Facts (10 recherches par minute au plus,
+donc jamais à la frappe). Seul le total du repas est enregistré, pas la liste des aliments.
+
+**Ensuite** : badges, valeurs réelles de la salle, pas / sommeil / poids, calories adaptatives.
 
 ## 8. Contrôles automatiques
 

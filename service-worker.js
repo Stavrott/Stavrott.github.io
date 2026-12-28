@@ -25,6 +25,8 @@ const STATIC_ASSETS = [
   '/js/body-map.js',
   '/js/charge.js',
   '/js/equilibre.js',
+  '/js/aliments.js',
+  '/data/ciqual.json',
   '/js/exercisedb.js',
   '/js/quick-launch.js',
   '/js/active-bar.js',
@@ -200,6 +202,9 @@ self.addEventListener('fetch', (event) => {
   // de vrai — une fausse réponse 200 passait pour un succès, et la file
   // hors-ligne (js/sync-queue.js) jetait alors des séries non envoyées.
   if (url.hostname.includes('supabase.co') || url.hostname.includes('supabase.io')) return;
+
+  // Recherche de produits : une réponse gardée ici le serait jusqu'à la mise à jour suivante.
+  if (url.hostname.endsWith('openfoodfacts.org')) return;
 
   if (url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com')) {
     event.respondWith(
