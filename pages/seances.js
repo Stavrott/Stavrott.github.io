@@ -583,7 +583,7 @@ function _openNewSeanceModal(section) {
         <div class="form-group">
           <label class="form-label">Date</label>
           <input class="form-input" id="new-seance-date" type="date"
-            value="${localDateStr(today)}">
+            value="${localDateStr(today)}" max="${localDateStr(today)}">
         </div>
       </div>`,
     footer: `
@@ -600,10 +600,12 @@ function _openNewSeanceModal(section) {
   document.getElementById('btn-start-new')?.addEventListener('click', async () => {
     const nom = document.getElementById('new-seance-nom')?.value.trim();
     if (!nom) { showToast('Entrez un nom de séance', 'warning'); return; }
+    const date = document.getElementById('new-seance-date')?.value || localDateStr();
+    if (date > localDateStr()) { showToast('La date ne peut pas être dans le futur', 'warning'); return; }
     closeModal();
     showLoading();
     try {
-      await startSeance(nom, section, () => loadSeances(section));
+      await startSeance(nom, section, () => loadSeances(section), date);
     } catch {
       showToast('Erreur lors du démarrage de la séance', 'error');
     } finally {

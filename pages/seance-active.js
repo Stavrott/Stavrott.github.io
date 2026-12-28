@@ -238,10 +238,10 @@ export function requestFinishSeance() {
 
 // ── Démarrer ──────────────────────────────────────────────────────────
 
-export async function startSeance(nom, section, onFinish) {
+export async function startSeance(nom, section, onFinish, date = localDateStr()) {
   const { data, error } = await supabase
     .from('seances')
-    .insert({ user_id: currentUser.id, nom, date: localDateStr() })
+    .insert({ user_id: currentUser.id, nom, date })
     .select().single();
 
   if (error) throw error;
@@ -2042,7 +2042,7 @@ async function _confirmFinish() {
         <div class="recap-hero">
           <span class="recap-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
           <p class="recap-name">${_esc(_state.seance.nom)}</p>
-          <p class="recap-date">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <p class="recap-date">${new Date(`${_state.seance.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         </div>
 
         <div class="recap-grid">
