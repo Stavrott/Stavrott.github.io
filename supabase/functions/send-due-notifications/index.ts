@@ -30,6 +30,25 @@ const VAPID_PUBLIC_JWK = _jwtRequis('VAPID_PUBLIC_JWK');
 const VAPID_PRIVATE_JWK = _jwtRequis('VAPID_PRIVATE_JWK');
 const CONTACT_EMAIL = Deno.env.get('VAPID_CONTACT_EMAIL') || 'mailto:contact@example.com';
 
+// Secret partagé avec la tâche pg_cron (en-tête x-cron-secret). La clé
+// publique de l'appli ne suffit pas à appeler cette fonction : des appels
+// en rafale consommeraient le quota.
+const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? '';
+if (!CRON_SECRET) {
+  console.error('[push] secret CRON_SECRET absent — tous les appels seront refusés.');
+}
+
+// Comparaison à durée constante (sur des empreintes de même longueur).
+async function _secretValide(recu: string) {
+  if (!CRON_SECRET || !recu) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([recu, CRON_SECRET]
+    .map(async (s) => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)))));
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
 const STEP_MS = 1_000;
 const TOTAL_MS = 55_000;
 
@@ -46,7 +65,12 @@ async function sendDue(admin: ReturnType<typeof createClient>, appServer: webpus
   for (const notif of due) {
     // Marquer envoyé en premier — évite qu'un échec sur un abonnement
     // fasse retenter indéfiniment et spam d'autres appareils du même user.
-    await admin.from('push_pending').update({ sent: true }).eq('id', notif.id);
+    // Réservation atomique : si un autre appel l'a prise entre-temps, aucune
+    // ligne ne revient et on passe, sinon elle partirait deux fois.
+    const { data: reservee, error: errReserve } = await admin.from('push_pending')
+      .update({ sent: true }).eq('id', notif.id).eq('sent', false).select('id');
+    if (errReserve) { console.error(`[push] réservation ${notif.id}`, errReserve.message); continue; }
+    if (!reservee?.length) continue;
 
     const { data: subs } = await admin
       .from('push_subscriptions')
@@ -104,11 +128,10 @@ async function sendDue(admin: ReturnType<typeof createClient>, appServer: webpus
   }
 }
 
-Deno.serve(async (_req) => {
-  // Pas de vérification d'auth supplémentaire ici : la passerelle Edge
-  // Functions valide déjà le JWT (clé anon, suffisante — voir le cron dans
-  // supabase-schema.sql), et cette fonction n'agit que sur des notifications
-  // déjà dues d'après push_pending, rien qu'un appelant ne contrôle.
+Deno.serve(async (req) => {
+  if (!await _secretValide(req.headers.get('x-cron-secret') ?? '')) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+  }
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
   // Les JWK doivent d'abord être importés en CryptoKey : ApplicationServer
