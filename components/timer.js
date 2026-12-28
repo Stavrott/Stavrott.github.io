@@ -14,6 +14,8 @@ let minimized  = false;
 let audioCtx   = null;
 let runToken   = 0;       // incrémenté à chaque (re)lancement — évite qu'un auto-close différé ferme un timer relancé entre-temps
 let pendingPushId = null; // id de la notification push serveur programmée pour ce repos
+let pushToken  = 0;       // incrémenté à chaque (dé)programmation — une réponse tardive du serveur ne laisse pas de notification orpheline
+let nextText   = '';      // ce qui vient après le repos, repris dans la notification
 
 // ── Accesseurs DOM ─────────────────────────────────────────────────────
 
@@ -123,7 +125,7 @@ function adjust(delta) {
   if (isRunning) {
     _lastNotifyUpdate = 0;
     _maybeRefreshNotification();
-    _reschedulePush(remaining);
+    _programmerPush(remaining);
   }
 }
 
@@ -344,19 +346,27 @@ export function startRestTimer(seconds = APP_CONFIG.defaultRestTime, next = '') 
   // Filet de sécurité serveur : ce push arrivera même si l'app est
   // totalement fermée / l'écran éteint, contrairement à la notif locale
   // ci-dessus qui dépend du JS de la page (suspendu en arrière-plan).
-  pendingPushId = null;
-  scheduleRestPush(seconds, 'Forme — Repos terminé !', next ? `À suivre : ${next}` : 'C\'est l\'heure de votre prochaine série')
-    .then(id => { pendingPushId = id; });
+  nextText = next || '';
+  _programmerPush(seconds);
 }
 
-// Réajuste la notification serveur programmée quand le repos est modifié
-// (+15/-15) — sinon elle arriverait au mauvais moment.
-function _reschedulePush(newRemaining) {
-  const staleId = pendingPushId;
+function _annulerPush() {
+  pushToken++;
+  cancelRestPush(pendingPushId);
   pendingPushId = null;
-  cancelRestPush(staleId);
-  scheduleRestPush(newRemaining, 'Forme — Repos terminé !', 'C\'est l\'heure de votre prochaine série')
-    .then(id => { pendingPushId = id; });
+}
+
+// (Re)programme la notification serveur : au départ du repos, et chaque fois
+// que son heure de fin change (+15/-15, reprise après une pause).
+function _programmerPush(seconds) {
+  _annulerPush();
+  if (seconds <= 0) return;
+  const token = pushToken;
+  scheduleRestPush(seconds, 'Forme — Repos terminé !', nextText ? `À suivre : ${nextText}` : 'C\'est l\'heure de votre prochaine série')
+    .then(id => {
+      if (token === pushToken) pendingPushId = id;
+      else cancelRestPush(id); // repos passé, mis en pause ou ajusté entre-temps
+    });
 }
 
 // Le push serveur n'est annulé que si le repos est écourté — bouton
@@ -367,7 +377,7 @@ export function hideTimer({ annulerPush = true } = {}) {
   stop();
   minimized = false;
   overlay()?.classList.add('hidden');
-  if (annulerPush) cancelRestPush(pendingPushId);
+  if (annulerPush) _annulerPush();
   pendingPushId = null;
 }
 
@@ -390,10 +400,13 @@ export function initTimer() {
 
   // Pause / Reprendre
   btnStart()?.addEventListener('click', () => {
-    if (isRunning) pause();
+    // En pause, l'heure de fin n'est plus connue : la notification serveur
+    // est annulée, puis reprogrammée à la reprise.
+    if (isRunning) { pause(); _annulerPush(); }
     else {
       if (remaining <= 0) { remaining = totalTime || APP_CONFIG.defaultRestTime; }
       start();
+      _programmerPush(remaining);
     }
   });
 
