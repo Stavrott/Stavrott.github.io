@@ -1,26 +1,102 @@
-# Où on en est (28/12/2026)
+# Forme : charte « Le corps » et reprise
 
-Branche `claude/le-corps`, pas encore fusionnée dans `master` : l'appli en ligne n'a pas changé.
+Mis à jour le 28/12/2026. Tout est sur la branche `claude/le-corps`, pas encore fusionnée dans
+`master` : l'appli en ligne n'a pas changé.
 
-## Fait
-- Charte « Le corps » : palette, police Nunito, barre d'onglets avec libellés.
-- Accueil, série, repos et fin de séance avec le corps coloré.
-- Disques et goupille qui suivent la charge ; réglage « Ma salle » gardé sur l'appareil.
-- Manger : le corps se remplit, prises illimitées, heure libre, correction, jours précédents.
+## 1. L'idée
 
-## À décider avant la mise en ligne
-1. Passer `supabase/migrations/20261228_nutrition_heure.sql` (colonne `heure`). Sans elle, l'heure de saisie est utilisée.
+Le corps est l'image de l'appli. Il se colore avec l'effort, il se remplit avec les repas.
+
+| Écran | Ce que montre le corps |
+|---|---|
+| Accueil | les muscles travaillés sur 7 jours, et le groupe qui attend son tour |
+| Série | les muscles à sentir, à côté des deux photos du mouvement |
+| Repos | les muscles qui récupèrent |
+| Fin de séance | ce que la séance a travaillé |
+| Manger | une tranche par prise, des pieds à la tête, avec son assiette en face |
+
+La barre et les disques n'apparaissent que pendant une série.
+
+## 2. Couleurs
+
+Une seule couleur d'accent. Le reste est neutre.
+
+| Rôle | Variable | Clair | Sombre |
+|---|---|---|---|
+| Accent (carmin) | `--color-primary` | `#A3103C` | `#E5486F` |
+| Fond | `--background` | `#FFFFFF` | `#17121C` |
+| Surface | `--surface` | `#F1F4F6` | `#221B29` |
+| Surface appuyée | `--surface-2` | `#E8ECF0` | `#2B2333` |
+| Muscle au repos | `--surface-3` | `#D3DAE0` | `#40374A` |
+| Texte | `--text-primary` | `#231A2B` | `#F5F5F0` |
+
+L'accent se change dans Apparence. Il n'est donc jamais écrit en dur : toujours
+`var(--color-primary)`, et `var(--color-primary-ink)` pour le texte posé dessus.
+
+**Effort**, du plus léger au plus fort : `--effort-1` (32 % d'accent), `--effort-2` (64 %),
+`--effort-3` (accent plein). Toujours avec la légende « repos, un peu, bien, le plus » sur l'accueil.
+
+**Assiettes** : protéines `#C44B3A`, glucides `#E9B949`, lipides `#5D8A4E`
+(`--macro-p`, `--macro-g`, `--macro-l`). Ces trois couleurs ne servent qu'à ça.
+
+## 3. Texte
+
+- Police : **Nunito**, un seul fichier dans `fonts/`, disponible hors ligne.
+- Grands titres en 900, titres de section et boutons en 800, texte courant en 400.
+- Un titre d'écran dit quelque chose : « Tes jambes t'attendent. », « Encore 495 kcal ».
+- Tutoiement, phrases courtes, pas de petites capitales grises.
+
+## 4. Formes et composants
+
+- Arrondis discrets, de 6 à 12 px. Ni ombre colorée, ni dégradé décoratif, ni halo.
+- On sépare par des traits et de l'espace avant d'ajouter une carte.
+- Barre d'onglets pleine largeur, avec libellés : Accueil, Séances, Progrès, Manger, Exercices.
+- Un seul bouton plein par écran. Zones à toucher de 40 px au moins, 44 si possible.
+- Pendant une série, charge, répétitions et « Valider » restent visibles sans défiler.
+- Disques noirs avec le poids écrit dessus, blancs en thème sombre. Pas de couleurs de compétition.
+- Machines : pile de plaques, avec une goupille couleur accent.
+- La corbeille reste grise, jamais rouge sur chaque ligne.
+
+## 5. À ne pas refaire
+
+- Fond blanc cassé et orange, cartes très arrondies partout, icônes dans des ronds.
+- Style cahier, ardoise, maillot ou tableau de score : essayés et écartés.
+- Retirer les photos des exercices.
+
+## 6. Où c'est dans le code
+
+| Fichier | Contenu |
+|---|---|
+| `css/variables.css` | couleurs, tailles, arrondis |
+| `css/corps.css` | composants de la charte, chargé en dernier |
+| `js/body-map.js` | `silhouetteHTML` (effort) et `corpsRempliHTML` (repas) |
+| `js/charge.js` | disques, goupille et réglage « Ma salle » |
+| `js/app.js` | thèmes et choix de l'accent |
+
+Règles : une branche, un commit par point, rien dans `master` ni dans la base sans accord, et
+`CACHE_NAME` incrémenté dans `service-worker.js` à chaque mise en ligne.
+
+## 7. État
+
+**Fait** : accueil, série, repos, fin de séance, Manger (prises illimitées, heure libre,
+correction, jours précédents), « Ma salle ».
+
+**À décider avant la mise en ligne**
+1. Passer `supabase/migrations/20261228_nutrition_heure.sql` (colonne `heure`). Sans elle, l'heure
+   de saisie est utilisée.
 2. Fusionner la branche dans `master`.
 3. Essayer sur un vrai téléphone.
 
-## Reste à faire
-- Badges et fin de séance avec badge.
-- Pages Séances, Progrès et Exercices selon les maquettes (corps par séance, équilibre, « touche un muscle »).
-- Icône de l'appli, encore orange.
-- Valeurs réelles de la salle (barre, disques, plaques des machines).
-- Ensuite : refaire une séance, note par exercice, pas / sommeil / poids, recherche d'aliments, calories adaptatives.
+**Reste à mettre à la charte**
+- Séances (un corps par séance), Progrès (l'équilibre), Exercices (« touche un muscle »),
+  Programmes, Profil. Ces pages ont les couleurs et la police, pas encore la mise en page.
+- L'icône de l'appli, encore orange.
 
-## Contrôles automatiques
+**Ensuite** : badges, valeurs réelles de la salle, refaire une séance, note par exercice,
+pas / sommeil / poids, recherche d'aliments, calories adaptatives.
+
+## 8. Contrôles automatiques
+
 `tests/app.cjs` (parties A, B, C, D) et `tests/manger.cjs`, sur une fausse base. Il faut Playwright et
 un fichier unique de `@supabase/supabase-js` au format module, indiqué par `SUPABASE_JS`.
 
