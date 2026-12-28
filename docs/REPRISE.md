@@ -1,7 +1,7 @@
 # Forme : charte « Le corps » et reprise
 
-Mis à jour le 28/12/2026. Tout est sur la branche `claude/gracious-brahmagupta-yh6jn6` (suite
-de `claude/le-corps`), pas encore fusionnée dans `master` : l'appli en ligne n'a pas changé.
+Mis à jour le 28/12/2026. Mis en ligne ce jour-là : `master`, cache `forme-v55`, colonne
+`nutrition.heure` ajoutée dans la base.
 
 ## 1. L'idée
 
@@ -91,11 +91,7 @@ refaire une séance (bouton dans le détail), note par exercice (gardée sur l'a
 cardio. Zones retenues, à ajuster dans `js/equilibre.js` : haut du corps 45 à 75 %, pousser 38 à 62 %,
 avant des cuisses 35 à 65 %. Aucun avis sous trois séances.
 
-**À décider avant la mise en ligne**
-1. Passer `supabase/migrations/20261228_nutrition_heure.sql` (colonne `heure`). Sans elle, l'heure
-   de saisie est utilisée.
-2. Fusionner la branche dans `master`.
-3. Essayer sur un vrai téléphone.
+**À faire** : essayer sur un vrai téléphone.
 
 **Reste à mettre à la charte** : Coaching, l'éditeur de séance et l'inscription.
 
