@@ -1994,7 +1994,7 @@ export async function openExercicePicker(replaceEi = null) {
 
 async function _confirmFinish() {
   if (!_state) return;
-  const totalSets = _state.exercices.reduce((n, e) => n + e.sets.filter(s => s.done).length, 0);
+  const totalSets = _state.exercices.reduce((n, e) => n + e.sets.filter(s => s.done && isWorkingSet(s.type)).length, 0);
 
   if (!_state.exercices.length) {
     if (await confirmDialog('Aucun exercice enregistré. Annuler la séance ?', { confirmLabel: 'Annuler la séance' })) {
@@ -2025,10 +2025,11 @@ async function _confirmFinish() {
 
   // Répartition : chaque série validée compte pour les muscles ciblés de
   // son exercice — le schéma et les barres montrent où est allé l'effort.
+  // L'échauffement n'entre pas dans le bilan, comme dans les statistiques.
   const muscleCounts = new Map();
   let volume = 0;
   for (const e of _state.exercices) {
-    const done = e.sets.filter(x => x.done);
+    const done = e.sets.filter(x => x.done && isWorkingSet(x.type));
     if (!done.length) continue;
     for (const m of e.muscles ?? []) muscleCounts.set(m, (muscleCounts.get(m) ?? 0) + done.length);
     for (const x of done) volume += (Number(x.poids) || 0) * (Number(x.reps) || 0);

@@ -3,6 +3,7 @@ import { getPlanning, getPlanningCached, savePlanning, JOURS_COURTS, JOURS_LONGS
 import { supabase }                   from '../js/supabase.js';
 import { navigate }                   from '../js/router.js';
 import { formatDate, getGreeting, todayStr, formatDuration, showToast, confirmDialog, escapeHtml, openModal, closeModal, localDateStr } from '../js/utils.js';
+import { fetchAll }                   from '../js/perf.js';
 import { openQuickLaunchModal }       from '../js/quick-launch.js';
 import { bodyMapHTML, highlightMuscles, groupsFromMuscleNames } from '../js/body-map.js';
 import {
@@ -24,7 +25,7 @@ async function fetchDashboard(userId) {
   monthStart.setHours(0, 0, 0, 0);
 
   const [{ data: seancesWeek }, { data: seanceToday }, { data: lastSeance },
-         { data: recent }, { data: profil }, { data: seriesMonth }] = await Promise.all([
+         { data: recent }, { data: profil }, seriesMonth] = await Promise.all([
     supabase.from('seances')
       .select('id, date, duree_minutes, nom, calories_estimees, muscles_travailles')
       .eq('user_id', userId)
@@ -53,10 +54,14 @@ async function fetchDashboard(userId) {
       .eq('user_id', userId)
       .maybeSingle(),
 
-    supabase.from('series')
+    // Paginé (plafond de 1 000 lignes) et sans l'échauffement, comme dans
+    // les statistiques.
+    fetchAll(() => supabase.from('series')
       .select('poids_kg, repetitions')
       .eq('user_id', userId)
-      .gte('created_at', monthStart.toISOString()),
+      .neq('type_serie', 'echauffement')
+      .gte('created_at', monthStart.toISOString())
+      .order('created_at').order('id')).catch(() => []),
   ]);
 
   return {
@@ -65,7 +70,7 @@ async function fetchDashboard(userId) {
     lastSeances: lastSeance ?? [],
     recent:      recent ?? [],
     frequence:   profil?.frequence ?? null,
-    seriesMonth: seriesMonth ?? [],
+    seriesMonth,
   };
 }
 

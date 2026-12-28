@@ -2,6 +2,7 @@ import { showToast, confirmDialog } from '../js/utils.js';
 import { getAllExercices, openCreateExerciceModal } from './exercices.js';
 import { fetchExerciseImage }  from '../js/exercisedb.js';
 import { metricFields, parseFieldValue, defaultFieldValue, DEFAULT_METRIC_TYPE, formatFieldValue, fieldInputAttrs } from '../js/metrics.js';
+import { setTypeOf } from '../js/set-types.js';
 
 const DEFAULT_REPOS_SERIE = 90;
 const DEFAULT_REPOS_INTER = 120;
@@ -43,6 +44,9 @@ function _normalizeExo(ex) {
 
 function _normalizeSerie(s, type_metrique) {
   const out = { uid: _safeUid(s.uid), repos: s.repos ?? DEFAULT_REPOS_SERIE, fait: s.fait ?? false };
+  // Le type (échauffement, dégressive…) ne se règle pas ici, mais doit
+  // survivre à une modification de la séance.
+  if (s.type) out.type = setTypeOf(s.type);
   metricFields(type_metrique).forEach(f => { out[f.key] = defaultFieldValue(f, s); });
   return out;
 }
@@ -476,7 +480,7 @@ function _replaceExo(uid, nom, type_metrique) {
   ex.type_metrique = newType;
   // Garde le nombre de séries et les repos déjà réglés (et la place dans le
   // superset le cas échéant) — seuls le nom et les champs de saisie changent.
-  ex.series = ex.series.map(s => _normalizeSerie({ uid: s.uid, repos: s.repos, fait: false }, newType));
+  ex.series = ex.series.map(s => _normalizeSerie({ uid: s.uid, repos: s.repos, type: s.type, fait: false }, newType));
 }
 
 async function _pickExo(replaceUid = null) {
