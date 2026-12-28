@@ -255,3 +255,6 @@ alter table public.seances add column if not exists records jsonb;
 
 -- Purge nocturne de push_pending. Voir
 -- supabase/migrations/20261228_push_purge.sql (relançable).
+
+-- Règles d'accès plus rapides et index manquants. Voir
+-- supabase/migrations/20261228_rls_index.sql (relançable).
