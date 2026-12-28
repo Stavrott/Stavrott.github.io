@@ -663,7 +663,7 @@ export function seanceDetailHTML(series, seance) {
     if (!acc[s.exercice_nom]) acc[s.exercice_nom] = [];
     acc[s.exercice_nom].push(s);
     return acc;
-  }, {});
+  }, Object.create(null));
 
   // Les compteurs ne retiennent que le travail effectif ; l'échauffement
   // reste visible dans le détail, simplement il ne gonfle pas le bilan.

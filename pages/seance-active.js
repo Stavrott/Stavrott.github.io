@@ -1869,18 +1869,22 @@ async function _fetchLastPerf(nom, type_metrique = DEFAULT_METRIC_TYPE) {
   try {
     const { data } = await supabase
       .from('series')
-      .select(cols.join(', '))
+      .select(['seance_id', ...cols].join(', '))
       .eq('user_id', currentUser.id)
       .eq('exercice_nom', nom)
+      .neq('seance_id', _state.seance.id)
       // Un échauffement à 40 kg ne doit pas s'afficher comme la charge de
       // référence de la dernière fois, ni servir de valeur pré-remplie.
       .neq('type_serie', 'echauffement')
       .order('created_at', { ascending: false })
-      .limit(4);
+      .limit(12);
 
     if (!data?.length) return null;
 
-    const sets = data.map(row => {
+    // Les séries de la dernière séance seulement, dans l'ordre où elles ont
+    // été faites : la série 1 reprend la série 1.
+    const derniere = data.filter(row => row.seance_id === data[0].seance_id).reverse();
+    const sets = derniere.map(row => {
       const out = {};
       fields.forEach(f => { out[f.key] = row[FIELD_DB_COLUMN[f.key]] ?? null; });
       return out;
