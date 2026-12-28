@@ -1,17 +1,18 @@
 import { currentUser }               from '../js/auth.js';
 import { supabase }                   from '../js/supabase.js';
-import { showToast, formatTime, openModal, closeModal, confirmDialog, localDateStr, calc1RM } from '../js/utils.js';
+import { showToast, formatTime, openModal, closeModal, confirmDialog, localDateStr, calc1RM, lsGet, lsSet } from '../js/utils.js';
 import { enqueueInsert, enqueueUpdate, enqueueDelete, enqueueTask, registerTask, flushQueue, hasPending, pendingCount, newRowId, rowIdOfQueued, sessionValide } from '../js/sync-queue.js';
 import { startRestTimer, hideTimer }  from '../components/timer.js';
 import { APP_CONFIG }                 from '../js/config.js';
 import { metricFields, parseFieldValue, fieldByKey, FIELD_DB_COLUMN, DEFAULT_METRIC_TYPE, formatFieldValue, formatFieldDisplay, fieldInputAttrs, isDureeField, formatDuree } from '../js/metrics.js';
 import { SET_TYPES, DEFAULT_SET_TYPE, setTypeOf, isWorkingSet, setTypeLabel, setTypeClass } from '../js/set-types.js';
 import { estimateCaloriesSeance, musclesTravailles, sportMinutes } from '../js/calories.js';
-import { muscleShares, muscleWeights, muscleBarsHTML, formatKg } from '../js/pulse-ui.js';
-import { bodyMapHTML, highlightMuscles, groupsFromMuscleNames } from '../js/body-map.js';
+import { muscleShares, muscleBarsHTML, formatKg, goalOf, localKey, mondayOf } from '../js/pulse-ui.js';
+import { silhouetteHTML } from '../js/body-map.js';
+import { chargeHTML, chargeSuivante, typeCharge, getSalle, saveSalle, getMachine, saveMachine, DISQUES } from '../js/charge.js';
 import { getPoidsActuel, getPoidsConnu } from './profil.js';
 import { navigate } from '../js/router.js';
-import { fetchExerciseImage } from '../js/exercisedb.js';
+import { fetchExerciseImage, fetchExerciseImages } from '../js/exercisedb.js';
 
 // ── État global ───────────────────────────────────────────────────────
 
@@ -487,25 +488,32 @@ function _renderFocus() {
     ? `data-action="toggle-round" data-indices="${indices.join(',')}" data-round="${r}"`
     : `data-action="toggle-done" data-exo="${ei0}" data-set="${r}"`;
 
-  // Numéro de série : les échauffements portent « É » et ne consomment pas
-  // de rang, comme dans la vue liste.
+  // Numéro de série : les échauffements ne consomment pas de rang, comme
+  // dans la vue liste.
   const workTotal = superset ? total : first.sets.filter(x => isWorkingSet(x.type)).length;
-  const setNum = warmup
-    ? `<div class="focus-setnum is-warmup" aria-label="Série d’échauffement"><span class="focus-setnum-big">É</span></div>`
-    : `<div class="focus-setnum" aria-label="Série ${superset ? r + 1 : _workingNumber(first, r)} sur ${workTotal}">
-         <span class="focus-setnum-big">${superset ? r + 1 : _workingNumber(first, r)}</span><span class="focus-setnum-total">/${workTotal}</span>
-       </div>`;
+  const serieTxt = superset ? `Tour ${r + 1} sur ${workTotal}`
+    : warmup ? 'Échauffement' : `Série ${_workingNumber(first, r)} sur ${workTotal}`;
 
   // Aides sous le titre (exercice seul) : record, suggestion, disques.
   const sg   = !superset && pending !== -1 && !first.suggestionAppliquee ? _suggestion(first) : null;
   const rec  = !superset && isKg && first.record && !first.record.vide ? first.record : null;
   const prOk = !superset && first.sets.some(x => x.done && x.pr);
-  const disques = !superset && isKg && pending !== -1 && _isBarre(first) ? _disquesLabel(curSet?.poids) : '';
+  const charge = !superset && isKg && pending !== -1 && typeCharge(first);
   const canWarmup = !superset && isKg && pending !== -1
     && !first.sets.some(x => x.done) && !first.sets.some(x => !isWorkingSet(x.type))
     && Number(first.sets.find(x => isWorkingSet(x.type))?.poids) >= 10;
   const hasChrono = !superset && pending !== -1 && metricFields(first.type_metrique).some(f => f.key === 'duree');
   const chronoOn  = hasChrono && _state.chrono?.ei === ei0 && _state.chrono?.si === r;
+
+  // Charge et répétitions restent au-dessus du bouton, toujours visibles ;
+  // les autres réglages (superset, durée) sont trop hauts pour ça.
+  const reglagesEnBas = !superset && isKg && pending !== -1;
+  const reglages = pending === -1 ? '' : `
+          <div class="focus-serie"><span>${serieTxt}</span><div class="focus-dots" aria-hidden="true">${dots}</div></div>
+
+          ${chronoOn ? _chronoHTML(ei0, r) : indices.map(ei => `
+            ${superset ? `<p class="focus-sub">${_esc(_state.exercices[ei].nom)}</p>` : ''}
+            ${_focusStepperHTML(_state.exercices[ei], ei, r, superset)}`).join('')}`;
 
   _section.innerHTML = `
     <div class="focus-view" id="focus-root">
@@ -539,26 +547,23 @@ function _renderFocus() {
             <button class="btn btn-sm btn-primary" data-action="apply-suggest" data-exo="${ei0}">Appliquer</button>
           </div>` : ''}
 
+        ${superset ? '' : _visuelHTML(first, ei0)}
+
         ${pending === -1 ? `
           <div class="focus-done">
             <span class="focus-done-badge">${_SVG_CHECK}</span>
             <p class="focus-done-text">${allDone ? 'Toutes les séries sont faites' : 'Exercice terminé'}</p>
           </div>
         ` : `
-          ${chronoOn ? '' : setNum}
-          <p class="focus-eyebrow">${chronoOn ? `Série ${_workingNumber(first, r) || 'É'} / ${workTotal}` : superset ? 'Tour en cours' : warmup ? 'Échauffement' : 'Série en cours'}</p>
-
-          ${chronoOn ? _chronoHTML(ei0, r) : indices.map(ei => `
-            ${superset ? `<p class="focus-sub">${_esc(_state.exercices[ei].nom)}</p>` : ''}
-            ${_focusStepperHTML(_state.exercices[ei], ei, r, superset)}`).join('')}
-          ${disques ? `<p class="focus-plates">${_esc(disques)}</p>` : ''}
+          ${charge ? `<div class="charge" id="focus-charge">${_chargeBloc(first, curSet?.poids)}</div>` : ''}
+          ${reglagesEnBas ? '' : reglages}
           ${canWarmup ? `<button class="focus-link" data-action="add-warmup" data-exo="${ei0}">Ajouter un échauffement (3 séries)</button>` : ''}
         `}
 
-        <div class="focus-dots" aria-hidden="true">${dots}</div>
       </div>
 
       <div class="focus-dock">
+        ${reglagesEnBas ? reglages : ''}
         ${pending === -1
           ? (allDone
               ? `<button class="btn btn-primary focus-dock-main" data-action="focus-finish">Terminer la séance</button>`
@@ -754,10 +759,19 @@ function _focusStep(ei, si, key, dir) {
   if (!set || !f || set.done) return;
   const input = _section.querySelector(`.focus-step-input[data-field="${key}"][data-exo="${ei}"][data-set="${si}"]`);
   const cur   = input ? (parseFieldValue(f, input.value) ?? 0) : (set[key] ?? 0);
-  const next  = Math.max(0, Math.round((cur + f.step * dir) * 100) / 100);
+  // Barre : un cran de disques. Machine : une plaque. Sinon le pas habituel.
+  const next  = (key === 'poids' ? chargeSuivante(exo, cur, dir) : null)
+    ?? Math.max(0, Math.round((cur + f.step * dir) * 100) / 100);
   set[key] = next;
   if (input) input.value = formatFieldValue(f, next);
+  if (key === 'poids') _majCharge(ei, next);
   _persistState();
+}
+
+// Redessine la charge sans tout re-rendre : le champ garde le focus.
+function _majCharge(ei, poids) {
+  const el = document.getElementById('focus-charge');
+  if (el) el.innerHTML = _chargeBloc(_state.exercices[ei], poids);
 }
 
 
@@ -898,30 +912,97 @@ function _applySuggestion(ei) {
   _persistState();
 }
 
-// ── Disques à charger (barre de 20 kg) ────────────────────────────────
+// ── Photos, muscles et charge de la vue focus ─────────────────────────
 
-const _DISQUES = [25, 20, 15, 10, 5, 2.5, 1.25];
+const _VISUEL_KEY = 'forme_visuel_replie';
 
-// Barre olympique de 20 kg uniquement (pas la barre EZ, ni la barre de
-// traction ou les barres parallèles).
-function _isBarre(exo) {
-  const m = (exo.materiel || '').trim().toLowerCase();
-  if (m) return m === 'barre';
-  const n = (exo.nom || '').toLowerCase();
-  return /\bbarre\b/.test(n) && !/(ez|traction|parallèle|fixe)/.test(n);
+// Le premier muscle cité est celui qu'on vise ; les suivants aident.
+const _musclesDe = exos => exos.flatMap(e => (e?.muscles ?? []).map((m, i) => [m, i === 0 ? 3 : i === 1 ? 2 : 1]));
+
+function _visuelHTML(exo, ei) {
+  const replie = lsGet(_VISUEL_KEY) === '1';
+  const muscles = exo.muscles ?? [];
+  const nom = exo.nom;
+  if (!replie) {
+    // Une photo qui manque ou ne charge pas laisse la place au corps.
+    fetchExerciseImages(nom).then(urls => {
+      const el = document.getElementById('focus-photos');
+      if (!el || el.dataset.nom !== nom || el.childElementCount) return;
+      for (const [i, url] of urls.slice(0, 2).entries()) {
+        const img = new Image();
+        img.alt = i ? `${nom}, fin du mouvement` : `${nom}, départ`;
+        img.onerror = () => img.remove();
+        img.src = url;
+        el.append(img);
+      }
+    }).catch(() => {});
+  }
+  return `
+    ${replie ? '' : `
+      <div class="focus-visuel" data-action="show-exo-detail" data-exo="${ei}">
+        <div class="focus-photos" id="focus-photos" data-nom="${_esc(nom)}"></div>
+        ${muscles.length ? silhouetteHTML(_musclesDe([exo]), { faces: 'auto' }) : ''}
+      </div>
+`}
+    <div class="focus-sentir">
+      ${muscles.length ? `<span>À sentir : ${_esc(muscles.slice(0, 2).join(', ').toLowerCase())}</span>` : ''}
+      <button class="focus-replier" data-action="replier-visuel" aria-expanded="${!replie}">${replie ? 'Voir le mouvement' : 'Masquer'}</button>
+    </div>`;
 }
 
-function _disquesLabel(poids) {
-  const p = Number(poids);
-  if (!(p >= 20)) return '';
-  if (p === 20) return 'Barre seule';
-  let reste = (p - 20) / 2;
-  const out = [];
-  for (const d of _DISQUES) {
-    while (reste >= d - 1e-9) { out.push(d); reste -= d; }
-  }
-  const txt = out.map(d => String(d).replace('.', ',')).join(' + ');
-  return `Par côté : ${txt}${reste > 0.01 ? ' (≈)' : ''}`;
+function _basculerVisuel() {
+  lsSet(_VISUEL_KEY, lsGet(_VISUEL_KEY) === '1' ? '0' : '1');
+  render();
+}
+
+function _chargeBloc(exo, poids) {
+  const ei = _state.exercices.indexOf(exo);
+  const quoi = typeCharge(exo) === 'barre' ? 'Régler la barre et les disques' : 'Régler les plaques';
+  return chargeHTML(exo, poids, `<button class="charge-regler" data-action="regler-charge" data-exo="${ei}" aria-label="${quoi}">Régler</button>`);
+}
+
+function _reglerCharge(ei) {
+  const exo = _state.exercices[ei];
+  if (!exo) return;
+  const barre = typeCharge(exo) === 'barre';
+  const salle = getSalle(), machine = getMachine(exo.nom);
+  const fr = n => String(n).replace('.', ',');
+  openModal({
+    title: barre ? 'Ma salle' : exo.nom,
+    body: barre ? `
+      <div class="prise-form">
+        <div class="form-group"><label class="form-label" for="salle-barre">Poids de la barre (kg)</label>
+          <input class="form-input" id="salle-barre" type="number" inputmode="decimal" min="1" step="0.5" value="${salle.barre}"></div>
+        <div class="form-group"><p class="form-label">Disques disponibles (kg)</p>
+          <div class="choix" id="salle-disques">${DISQUES.map(d => `
+            <button type="button" data-disque="${d}" aria-pressed="${salle.disques.includes(d)}">${fr(d)}</button>`).join('')}</div></div>
+      </div>` : `
+      <div class="prise-form">
+        <div class="form-group"><label class="form-label" for="machine-min">Première plaque (kg)</label>
+          <input class="form-input" id="machine-min" type="number" inputmode="decimal" min="0.5" step="0.5" value="${machine.min}"></div>
+        <div class="form-group"><label class="form-label" for="machine-pas">Écart entre deux plaques (kg)</label>
+          <input class="form-input" id="machine-pas" type="number" inputmode="decimal" min="0.5" step="0.5" value="${machine.pas}"></div>
+        <p class="focus-hint">Réglage propre à cette machine, gardé sur cet appareil.</p>
+      </div>`,
+    footer: `<button class="btn btn-primary" id="btn-salle-ok" style="flex:1">Enregistrer</button>`,
+  });
+  document.getElementById('salle-disques')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-disque]');
+    if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
+  });
+  document.getElementById('btn-salle-ok').addEventListener('click', () => {
+    const val = id => parseFloat(document.getElementById(id)?.value);
+    if (barre) {
+      const disques = [...document.querySelectorAll('#salle-disques [aria-pressed="true"]')].map(b => Number(b.dataset.disque));
+      if (!(val('salle-barre') > 0) || !disques.length) { showToast('Indique la barre et au moins un disque', 'warning'); return; }
+      saveSalle({ ...salle, barre: val('salle-barre'), disques });
+    } else {
+      if (!(val('machine-min') > 0) || !(val('machine-pas') > 0)) { showToast('Indique deux poids au-dessus de zéro', 'warning'); return; }
+      saveMachine(exo.nom, { min: val('machine-min'), pas: val('machine-pas') });
+    }
+    closeModal();
+    render();
+  });
 }
 
 // ── Échauffement automatique ──────────────────────────────────────────
@@ -934,7 +1015,7 @@ function _addWarmup(ei) {
   const travail = exo.sets.find(x => isWorkingSet(x.type));
   const charge = Number(travail?.poids) || 0;
   if (charge <= 0) { showToast('Indique d’abord la charge de travail', 'warning'); return; }
-  const base = _isBarre(exo) ? 20 : 0;
+  const base = typeCharge(exo) === 'barre' ? getSalle().barre : 0;
   const etapes = [[0.4, 10], [0.6, 5], [0.8, 3]];
   const echauf = etapes.map(([pct, reps]) => ({
     repos: 60, done: false, dbId: null, type: 'echauffement',
@@ -1240,6 +1321,8 @@ async function _onCardClick(e) {
   if (action === 'focus-finish') { _confirmFinish(); return; }
   if (action?.startsWith('chrono-')) { _chronoAction(action); return; }
   if (action === 'apply-suggest') { _applySuggestion(parseInt(exo)); return; }
+  if (action === 'regler-charge') { _reglerCharge(parseInt(exo)); return; }
+  if (action === 'replier-visuel') { _basculerVisuel(); return; }
   if (action === 'add-warmup')    { _addWarmup(parseInt(exo)); return; }
   // Après une validation, le focus suit à nouveau la progression.
   if (action === 'toggle-done' || action === 'toggle-round') {
@@ -1278,6 +1361,7 @@ function _onInputChange(e) {
   const f   = _fieldOf(_state.exercices[parseInt(exo)], field);
   if (!set || !f) return;
   set[field] = parseFieldValue(f, input.value);
+  if (field === 'poids') _majCharge(parseInt(exo), set[field]);
 }
 
 // ── Actions ───────────────────────────────────────────────────────────
@@ -1774,7 +1858,7 @@ async function _toggleDone(ei, si) {
     _saveSerie(set, row);
     _checkRecord(exo, set);
 
-    startRestTimer(set.repos, _nextLabel(ei, si));
+    startRestTimer(set.repos, _nextLabel(ei, si), silhouetteHTML(_musclesDe([exo])));
   } else {
     set.done = false;
     set.pr = null;
@@ -1830,7 +1914,8 @@ async function _toggleRound(indices, r) {
   }
 
   const last = _state.exercices[indices.at(-1)];
-  startRestTimer(last?.sets[r]?.repos ?? APP_CONFIG.defaultRestTime, _nextLabel(indices.at(-1), r));
+  startRestTimer(last?.sets[r]?.repos ?? APP_CONFIG.defaultRestTime, _nextLabel(indices.at(-1), r),
+    silhouetteHTML(_musclesDe(indices.map(i => _state.exercices[i]))));
 
   render();
   _persistState();
@@ -1980,6 +2065,21 @@ export async function openExercicePicker(replaceEi = null) {
 
 // ── Terminer la séance ────────────────────────────────────────────────
 
+// Séances déjà faites cette semaine (sans celle en cours) et objectif.
+// Hors ligne : null, et l'écran s'en passe.
+async function _semaineAvant() {
+  try {
+    const [{ data: faites, error }, { data: profil }] = await Promise.all([
+      supabase.from('seances').select('id, date').eq('user_id', currentUser.id).gte('date', localKey(mondayOf())),
+      supabase.from('profils').select('frequence').eq('user_id', currentUser.id).maybeSingle(),
+    ]);
+    if (error) return null;
+    const jours = new Set((faites ?? []).filter(s => s.id !== _state?.seance.id).map(s => String(s.date)));
+    jours.add(_state.seance.date);
+    return { faites: jours.size, objectif: goalOf(profil?.frequence) };
+  } catch { return null; }
+}
+
 async function _confirmFinish() {
   if (!_state) return;
   const totalSets = _state.exercices.reduce((n, e) => n + e.sets.filter(s => s.done && isWorkingSet(s.type)).length, 0);
@@ -2023,18 +2123,18 @@ async function _confirmFinish() {
     for (const x of done) volume += (Number(x.poids) || 0) * (Number(x.reps) || 0);
   }
   const shares = muscleShares([...muscleCounts.entries()]);
+  const semaine = await _avantDelai(_semaineAvant(), null);
+  if (!_state) return;
 
   const _SVG_INFO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
 
   openModal({
-    title: 'Récap de séance',
+    title: 'Fin de séance',
     body: `
       <div class="seance-finish-summary recap">
-        <div class="recap-hero">
-          <span class="recap-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
-          <p class="recap-name">${_esc(_state.seance.nom)}</p>
-          <p class="recap-date">${new Date(`${_state.seance.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-        </div>
+        <p class="fin-titre">${semaine && semaine.faites >= semaine.objectif && _state.seance.date >= localKey(mondayOf()) ? 'Bravo, semaine faite.' : 'Bien joué.'}</p>
+        <p class="fin-sous">${_esc(_state.seance.nom)}, ${new Date(`${_state.seance.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}${semaine && _state.seance.date >= localKey(mondayOf()) ? `. ${semaine.faites} sur ${semaine.objectif} cette semaine` : ''}</p>
+        ${muscleCounts.size ? silhouetteHTML([...muscleCounts]) : ''}
 
         <div class="recap-grid">
           <div class="recap-stat"><p class="recap-stat-label">Durée</p><p class="recap-stat-value">${duree}<span> min</span></p></div>
@@ -2061,7 +2161,6 @@ async function _confirmFinish() {
         ${shares.length ? `
           <div class="recap-section">
             <p class="recap-section-title">Muscles travaillés</p>
-            <div class="recap-bodymap">${bodyMapHTML('finish')}</div>
             ${muscleBarsHTML(shares)}
           </div>` : ''}
 
@@ -2084,8 +2183,6 @@ async function _confirmFinish() {
       <button class="btn btn-secondary" id="btn-continue-seance">Reprendre</button>
       <button class="btn btn-primary" id="btn-confirm-finish" style="flex:1">Enregistrer</button>`,
   });
-
-  highlightMuscles(document.getElementById('modal-body'), shares.map(x => x.group), 'finish', muscleWeights(shares));
 
   document.getElementById('btn-continue-seance')?.addEventListener('click', closeModal);
   document.getElementById('btn-confirm-finish')?.addEventListener('click', () => _doFinish(duree, calories, muscles));

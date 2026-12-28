@@ -317,8 +317,11 @@ function _bindNotificationActions() {
 
 // ── API publique ───────────────────────────────────────────────────────
 
-export function startRestTimer(seconds = APP_CONFIG.defaultRestTime, next = '') {
+export function startRestTimer(seconds = APP_CONFIG.defaultRestTime, next = '', corps = '') {
   runToken++;
+  // Les muscles qui récupèrent (HTML déjà construit par la séance).
+  const corpsEl = document.getElementById('timer-corps');
+  if (corpsEl) corpsEl.innerHTML = corps;
   // Ce qui vient après le repos (exercice, série, charge) : on prépare la
   // machine ou les disques pendant qu'on souffle.
   const nextEl = document.getElementById('timer-next');
