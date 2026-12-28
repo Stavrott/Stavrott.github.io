@@ -252,3 +252,6 @@ alter table public.seances add column if not exists records jsonb;
 
 -- Espace coach : détail d'une séance d'un membre (seance_membre). Voir
 -- supabase/migrations/20261017_coaching_detail_seance.sql (relançable).
+
+-- Purge nocturne de push_pending. Voir
+-- supabase/migrations/20261228_push_purge.sql (relançable).
