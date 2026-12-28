@@ -80,7 +80,7 @@ export function calcMetabolismeBase(poidsKg, tailleCm, age, sexe) {
   return Math.round(base - 78); // moyenne homme/femme si sexe non précisé
 }
 
-const FACTEUR_ACTIVITE_PAR_FREQUENCE = { 2: 1.375, 3: 1.55, 4: 1.55, 5: 1.725 };
+const FACTEUR_ACTIVITE_PAR_FREQUENCE = { 2: 1.375, 3: 1.55, 4: 1.55, 5: 1.725, 6: 1.725, 7: 1.725 };
 
 export function calcDepenseTotale(metabolismeBase, frequenceEntrainement) {
   if (!metabolismeBase) return null;
@@ -96,9 +96,13 @@ const AJUSTEMENT_KCAL_PAR_OBJECTIF = {
   maintenance:  0,
 };
 
-export function calcCaloriesRecommandees(depenseTotale, objectif) {
+// Garde-fous : jamais sous le métabolisme de base, et pas de déficit en
+// dessous d'un IMC de 18,5.
+export function calcCaloriesRecommandees(depenseTotale, objectif, { bmr = 0, imc = null } = {}) {
   if (!depenseTotale) return null;
-  return Math.round(depenseTotale + (AJUSTEMENT_KCAL_PAR_OBJECTIF[objectif] ?? 0));
+  let ajustement = AJUSTEMENT_KCAL_PAR_OBJECTIF[objectif] ?? 0;
+  if (imc && imc < 18.5) ajustement = Math.max(0, ajustement);
+  return Math.round(Math.max(bmr, depenseTotale + ajustement) / 10) * 10;
 }
 
 // Protéines indexées sur le poids de corps (plus fiable qu'un % des

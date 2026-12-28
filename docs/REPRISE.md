@@ -104,7 +104,12 @@ avant des cuisses 35 à 65 %. Aucun avis sous trois séances.
 `outils/ciqual.py`) ; dans les marques sur un appui, par Open Food Facts (10 recherches par minute au plus,
 donc jamais à la frappe). Seul le total du repas est enregistré, pas la liste des aliments.
 
-**Ensuite** : badges, valeurs réelles de la salle, pas / sommeil / poids, calories adaptatives.
+**Calories adaptatives** (`js/adaptatif.js`, onglet Objectifs de `pages/nutrition.js`) : dépense réelle =
+calories mangées − évolution du poids × 7 700, sur 28 jours. Il faut 4 pesées sur 2 semaines et au moins
+10 jours de repas complets ; avant, c'est la formule du profil. Peu de pesées : on reste près de la formule.
+Repas manifestement oubliés : pas de calcul. L'objectif est proposé, jamais changé tout seul.
+
+**Ensuite** : badges, valeurs réelles de la salle, pas / sommeil / poids.
 
 ## 8. Contrôles automatiques
 

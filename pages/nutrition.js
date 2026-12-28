@@ -6,6 +6,8 @@ import { calcIMC, imcCategorie, calcMetabolismeBase, calcDepenseTotale, calcCalo
 import { navigate } from '../js/router.js';
 import { corpsRempliHTML } from '../js/body-map.js';
 import { localKey, addDays } from '../js/pulse-ui.js';
+import { depenseReelle, FENETRE_JOURS } from '../js/adaptatif.js';
+import { fmtNum } from '../js/perf.js';
 import { chargerCiqual, chercherDans, chercherProduits, totalAliments, nomDuRepas } from '../js/aliments.js';
 
 export async function loadNutrition(section) {
@@ -140,7 +142,8 @@ async function renderJournal(section, date) {
         ? `Dépense estimée : <strong>${kcal(depense)} kcal</strong>${seances ? `, dont ${kcal(seances)} à la séance` : ''}. ${!prises.length ? '' : estAuj
           ? `Pour l’instant, tu as mangé ${kcal(Math.abs(ecart))} kcal ${ecart > 0 ? 'de plus' : 'de moins'}.`
           : `Tu as mangé ${kcal(Math.abs(ecart))} kcal ${ecart > 0 ? 'de plus' : 'de moins'}.`}`
-        : 'Complète ton <a href="#" data-profil>profil</a> (poids, taille, âge, sexe) pour voir ce que tu dépenses.'}</p>`;
+        : 'Complète ton <a href="#" data-profil>profil</a> (poids, taille, âge, sexe) pour voir ce que tu dépenses.'}</p>
+      <p class="manger-conseil" hidden></p>`;
 
     content.querySelectorAll('[data-jour]').forEach(b => b.addEventListener('click', () => {
       _jour = localKey(addDays(new Date(`${date}T12:00:00`), Number(b.dataset.jour)));
@@ -150,6 +153,7 @@ async function renderJournal(section, date) {
     content.querySelectorAll('[data-prise]').forEach(b => b.addEventListener('click', () =>
       ouvrirPrise(section, date, prises.find(r => String(r.id) === b.dataset.prise))));
     content.querySelector('[data-profil]')?.addEventListener('click', e => { e.preventDefault(); navigate('profil'); });
+    if (estAuj) _signalerObjectif(section, content.querySelector('.manger-conseil'), objectifs, physique);
   } catch {
     if (demande !== _demande) return;
     content.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-6)">Erreur de chargement</p>`;
@@ -384,130 +388,135 @@ function _brancherRecherche(el) {
 
 const _nombre = x => x == null ? '' : String(Number(x));
 
+// ── Objectifs ──────────────────────────────────────────────────────────
+// L'objectif conseillé suit le poids réel dès qu'il y a assez de pesées et de
+// repas notés ; avant, il vient de la formule. Il n'est jamais changé tout seul.
+
+const _kcal = n => _n(n).toLocaleString('fr-FR');
+const _pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+
+async function _conseil(physique) {
+  const poids = physique?.poids_kg;
+  const bmr = calcMetabolismeBase(poids, physique?.taille_cm, physique?.age, physique?.sexe);
+  if (!bmr) return null;
+  const formule = calcDepenseTotale(bmr, physique.frequence);
+  const imc = calcIMC(poids, physique.taille_cm);
+
+  const aujourdhui = todayStr();
+  const depuis = localKey(addDays(new Date(`${aujourdhui}T12:00:00`), -FENETRE_JOURS));
+  const [pesees, prises] = await Promise.all([
+    supabase.from('historique_poids').select('date, poids_kg').eq('user_id', currentUser.id).gte('date', depuis),
+    supabase.from('nutrition').select('date, calories').eq('user_id', currentUser.id).gte('date', depuis),
+  ]);
+  if (pesees.error || prises.error) throw pesees.error || prises.error;
+
+  const reel = depenseReelle({ pesees: pesees.data, prises: prises.data, aujourdhui, bmr, formule });
+  const depense = reel.etat === 'ok' ? reel.depense : formule;
+  const calories = calcCaloriesRecommandees(depense, physique.objectif, { bmr, imc });
+  return { reel, depense, bmr, imc, calories, ...calcMacrosRecommandees(calories, poids, physique.objectif) };
+}
+
+// Sous 100 kcal d'écart, changer d'objectif n'apporterait rien.
+const _aChanger = (conseil, objectifs) => !objectifs || Math.abs(conseil.calories - Number(objectifs.calories)) >= 100;
+
+async function _signalerObjectif(section, ligne, objectifs, physique) {
+  try {
+    const c = await _conseil(physique);
+    if (c?.reel.etat !== 'ok' || !_aChanger(c, objectifs) || !ligne.isConnected) return;
+    ligne.innerHTML = `D’après ton poids des dernières semaines, vise plutôt <strong>${_kcal(c.calories)} kcal</strong> par jour. <button class="lien">Voir pourquoi</button>`;
+    ligne.hidden = false;
+    ligne.querySelector('button').addEventListener('click', () => section.querySelector('.tab[data-tab="objectifs"]').click());
+  } catch { /* un conseil absent ne gêne pas la journée */ }
+}
+
+function _explication({ reel }) {
+  if (reel.etat === 'ok') {
+    const s = Math.abs(reel.parSemaine);
+    const poids = s < 0.1 ? 'ton poids est resté stable' : `ton poids a ${reel.parSemaine > 0 ? 'monté' : 'baissé'} de ${fmtNum(s)} kg par semaine`;
+    return `Calculé sur tes ${FENETRE_JOURS} derniers jours : tu as mangé environ ${_kcal(reel.mange)} kcal par jour (${reel.jours} jours bien notés) et ${poids}.`;
+  }
+  if (reel.etat === 'incoherent') return 'Estimation d’après ton profil. Tes repas notés ne collent pas avec ton poids : il en manque sans doute. Note tout pendant deux semaines pour un calcul plus juste.';
+  const manque = [
+    reel.pesees && _pluriel(reel.pesees, 'pesée'),
+    reel.jours && `${_pluriel(reel.jours, 'jour')} de repas complets`,
+  ].filter(Boolean);
+  const recul = reel.etendue ? `${manque.length ? ', avec' : ''} au moins deux semaines entre la première et la dernière pesée` : '';
+  return `Estimation d’après ton profil. Pour la caler sur ton poids réel, il faut encore ${manque.join(' et ')}${recul}.`;
+}
+
 async function renderObjectifs(section) {
   const content = section.querySelector('#nutri-content');
+  const demande = ++_demande;
   content.innerHTML = skeletonNutri();
 
   try {
     const { getProfilPhysique } = await import('./profil.js');
-    const [{ data: objectifs }, physique] = await Promise.all([
+    const [{ data: objectifs, error }, physique] = await Promise.all([
       supabase.from('objectifs_nutrition').select('*').eq('user_id', currentUser.id).maybeSingle(),
       getProfilPhysique(),
     ]);
+    if (error) throw error;
+    const c = await _conseil(physique);
+    if (demande !== _demande) return;
 
     const obj = objectifs || { calories: 2000, proteines: 150, glucides: 200, lipides: 70 };
-
-    const imc  = calcIMC(physique?.poids_kg, physique?.taille_cm);
-    const bmr  = calcMetabolismeBase(physique?.poids_kg, physique?.taille_cm, physique?.age, physique?.sexe);
-    const tdee   = calcDepenseTotale(bmr, physique?.frequence);
-    const reco   = calcCaloriesRecommandees(tdee, physique?.objectif);
-    const macros = calcMacrosRecommandees(reco, physique?.poids_kg, physique?.objectif);
+    const changer = c && _aChanger(c, objectifs);
+    const champ = (id, label, v) => `
+      <div class="form-group"><label class="form-label" for="${id}">${label}</label>
+        <input class="form-input" id="${id}" type="number" inputmode="numeric" min="0" value="${_n(v)}"></div>`;
 
     content.innerHTML = `
       <div class="page-section">
-        <h3 class="section-title" style="margin-bottom:var(--space-3)">Bilan métabolique</h3>
-        ${imc && bmr && tdee ? `
-        <div class="card">
-          <div style="display:flex;justify-content:space-around;text-align:center;gap:var(--space-2)">
-            <div>
-              <p class="card-value" style="font-size:var(--font-size-xl)">${imc.toFixed(1)}</p>
-              <p class="card-label">IMC</p>
-              <p style="font-size:10px;color:var(--text-muted);margin-top:2px">${imcCategorie(imc)}</p>
-            </div>
-            <div>
-              <p class="card-value" style="font-size:var(--font-size-xl)">${bmr}</p>
-              <p class="card-label">Métabolisme de base</p>
-              <p style="font-size:10px;color:var(--text-muted);margin-top:2px">kcal/j au repos</p>
-            </div>
-            <div>
-              <p class="card-value" style="font-size:var(--font-size-xl)">${tdee}</p>
-              <p class="card-label">Dépense totale</p>
-              <p style="font-size:10px;color:var(--text-muted);margin-top:2px">kcal/j estimés</p>
-            </div>
-          </div>
-          ${reco ? `
-          <div style="margin-top:var(--space-4);padding-top:var(--space-4);border-top:1px solid var(--border);
-            display:flex;justify-content:space-between;align-items:center;gap:var(--space-3)">
-            <div>
-              <p class="card-label">Recommandé pour ton objectif</p>
-              <p class="card-value" style="color:var(--color-primary)">${reco}<span class="card-unit"> kcal/j</span></p>
-              ${macros ? `<p style="font-size:11px;color:var(--text-muted);margin-top:2px">
-                P ${macros.proteines}g · G ${macros.glucides}g · L ${macros.lipides}g</p>` : ''}
-            </div>
-            <button class="btn btn-secondary btn-sm" id="btn-apply-reco">Utiliser</button>
-          </div>` : ''}
-        </div>` : `
-        <div class="card">
-          <p style="color:var(--text-muted);font-size:var(--font-size-sm)">
-            Renseigne ton âge, ta taille, ton sexe, ton poids et ton objectif dans ton
-            <a href="#" id="link-profil-metabo" style="color:var(--color-primary);font-weight:700">profil</a>
-            pour estimer tes besoins caloriques.
-          </p>
-        </div>`}
+        ${c ? `
+        <h2 class="ecran-titre">Tu dépenses environ ${_kcal(c.depense)} kcal par jour.</h2>
+        <p class="profil-texte" id="conseil-texte">${_explication(c)}</p>
+        <dl class="lignes conseil-lignes">
+          <div><dt>Conseillé pour ton objectif</dt><dd>${_kcal(c.calories)} <span>kcal</span></dd></div>
+          <div><dt>Protéines, glucides, lipides</dt><dd>${c.proteines}, ${c.glucides}, ${c.lipides}&nbsp;<span>g</span></dd></div>
+          <div><dt>Au repos</dt><dd>${_kcal(c.bmr)} <span>kcal</span></dd></div>
+          <div><dt>IMC</dt><dd>${fmtNum(c.imc)} <span>${imcCategorie(c.imc).toLowerCase()}</span></dd></div>
+        </dl>
+        ${changer ? `<button class="btn btn-primary btn-full" id="btn-apply-reco">Passer à ${_kcal(c.calories)} kcal</button>`
+          : '<p class="profil-texte">Ton objectif actuel convient, garde-le.</p>'}` : `
+        <h2 class="ecran-titre">Combien manger ?</h2>
+        <p class="profil-texte">Indique ton âge, ta taille, ton sexe et ton poids dans ton <a href="#" id="link-profil-metabo" class="lien">profil</a> pour le savoir.</p>`}
       </div>
 
       <div class="page-section">
-        <h3 class="section-title" style="margin-bottom:var(--space-3)">Objectifs quotidiens</h3>
-        <div class="card" style="display:flex;flex-direction:column;gap:var(--space-4)">
-          <div class="form-group">
-            <label class="form-label">Calories (kcal)</label>
-            <input class="form-input" id="obj-cal" type="number" min="0" value="${obj.calories}">
+        <h3 class="section-title">Ton objectif par jour</h3>
+        <div class="prise-form">
+          ${champ('obj-cal', 'Calories', obj.calories)}
+          <div class="grid-3">
+            ${champ('obj-prot', 'Protéines (g)', obj.proteines)}
+            ${champ('obj-gluc', 'Glucides (g)', obj.glucides)}
+            ${champ('obj-lip', 'Lipides (g)', obj.lipides)}
           </div>
-          <div class="grid-2">
-            <div class="form-group">
-              <label class="form-label">Protéines (g)</label>
-              <input class="form-input" id="obj-prot" type="number" min="0" value="${obj.proteines}">
-            </div>
-            <div class="form-group">
-              <label class="form-label">Glucides (g)</label>
-              <input class="form-input" id="obj-gluc" type="number" min="0" value="${obj.glucides}">
-            </div>
-            <div class="form-group">
-              <label class="form-label">Lipides (g)</label>
-              <input class="form-input" id="obj-lip" type="number" min="0" value="${obj.lipides}">
-            </div>
-          </div>
-          <button class="btn btn-primary btn-full" id="btn-save-objectifs">Enregistrer</button>
+          <button class="btn ${changer ? 'btn-secondary' : 'btn-primary'} btn-full" id="btn-save-objectifs">Enregistrer</button>
         </div>
       </div>`;
 
-    content.querySelector('#btn-apply-reco')?.addEventListener('click', () => {
-      const calInp = content.querySelector('#obj-cal');
-      if (calInp) calInp.value = reco;
-      if (macros) {
-        const protInp = content.querySelector('#obj-prot');
-        const glucInp = content.querySelector('#obj-gluc');
-        const lipInp  = content.querySelector('#obj-lip');
-        if (protInp) protInp.value = macros.proteines;
-        if (glucInp) glucInp.value = macros.glucides;
-        if (lipInp)  lipInp.value  = macros.lipides;
-      }
-      showToast('Valeurs appliquées — n\'oublie pas d\'enregistrer', 'info');
-    });
-    content.querySelector('#link-profil-metabo')?.addEventListener('click', e => {
-      e.preventDefault();
-      navigate('profil');
-    });
-
-    content.querySelector('#btn-save-objectifs')?.addEventListener('click', async () => {
-      const calories  = parseFloat(content.querySelector('#obj-cal')?.value)  || 0;
-      const proteines = parseFloat(content.querySelector('#obj-prot')?.value) || 0;
-      const glucides  = parseFloat(content.querySelector('#obj-gluc')?.value) || 0;
-      const lipides   = parseFloat(content.querySelector('#obj-lip')?.value)  || 0;
-
+    const enregistrer = async (btn, valeurs) => {
+      btn.disabled = true;
       try {
-        const { error } = await supabase.from('objectifs_nutrition').upsert({
-          user_id: currentUser.id,
-          calories, proteines, glucides, lipides,
-          updated_at: new Date().toISOString(),
+        const { error: refus } = await supabase.from('objectifs_nutrition').upsert({
+          user_id: currentUser.id, ...valeurs, updated_at: new Date().toISOString(),
         }, { onConflict: 'user_id' });
-        if (error) throw error;
-        showToast('Objectifs enregistrés !', 'success');
+        if (refus) throw refus;
+        showToast('Objectif enregistré', 'success');
+        if (content.contains(btn)) await renderObjectifs(section);
       } catch {
-        showToast('Erreur lors de l\'enregistrement', 'error');
+        btn.disabled = false;
+        showToast('Erreur lors de l’enregistrement', 'error');
       }
-    });
+    };
+    const lu = id => Math.max(0, parseFloat(content.querySelector(id).value) || 0);
+    content.querySelector('#btn-apply-reco')?.addEventListener('click', e =>
+      enregistrer(e.currentTarget, { calories: c.calories, proteines: c.proteines, glucides: c.glucides, lipides: c.lipides }));
+    content.querySelector('#btn-save-objectifs').addEventListener('click', e =>
+      enregistrer(e.currentTarget, { calories: lu('#obj-cal'), proteines: lu('#obj-prot'), glucides: lu('#obj-gluc'), lipides: lu('#obj-lip') }));
+    content.querySelector('#link-profil-metabo')?.addEventListener('click', e => { e.preventDefault(); navigate('profil'); });
   } catch {
+    if (demande !== _demande) return;
     content.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-6)">Erreur de chargement</p>`;
   }
 }
