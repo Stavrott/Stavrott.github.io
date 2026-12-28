@@ -16,6 +16,7 @@ import { initOnboarding, checkOnboardingDone, resetOnboardingDone } from '../pag
 import { openQuickLaunchModal } from './quick-launch.js';
 import { initActiveBar }        from './active-bar.js';
 import { initSyncQueue }        from './sync-queue.js';
+import { removePushSubscription } from './push.js';
 import { initSyncFailures }     from './sync-failures.js';
 import { initReminders }        from './reminders.js';
 import { capturePendingCode, hasPendingCode } from './coaching.js';
@@ -351,6 +352,7 @@ function initUserDrawer() {
   // Déconnexion
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
     drawer.classList.add('hidden');
+    await removePushSubscription();
     await signOut();
   });
 
