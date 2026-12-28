@@ -1,4 +1,4 @@
-const CACHE_NAME = 'forme-v52';
+const CACHE_NAME = 'forme-v53';
 // Polices Google : cache à part, non versionné (elles ne changent pas),
 // pour ne pas les retélécharger à chaque mise à jour de l'appli.
 const FONT_CACHE = 'forme-fonts';
@@ -27,6 +27,7 @@ const STATIC_ASSETS = [
   '/js/active-bar.js',
   '/js/pulse-ui.js',
   '/js/sync-queue.js',
+  '/js/sync-failures.js',
   '/js/perf.js',
   '/js/reminders.js',
   '/js/coaching.js',

@@ -1,7 +1,7 @@
 import { currentUser }               from '../js/auth.js';
 import { supabase }                   from '../js/supabase.js';
 import { showToast, formatTime, openModal, closeModal, confirmDialog, localDateStr, calc1RM } from '../js/utils.js';
-import { enqueueInsert, enqueueUpdate, enqueueDelete, cancelQueued, patchQueuedInsert, pendingCount } from '../js/sync-queue.js';
+import { enqueueInsert, enqueueUpdate, enqueueDelete, cancelQueued, patchQueuedInsert, pendingCount, newRowId } from '../js/sync-queue.js';
 import { startRestTimer, hideTimer }  from '../components/timer.js';
 import { APP_CONFIG }                 from '../js/config.js';
 import { metricFields, parseFieldValue, fieldByKey, FIELD_DB_COLUMN, DEFAULT_METRIC_TYPE, formatFieldValue, formatFieldDisplay, fieldInputAttrs, isDureeField, formatDuree } from '../js/metrics.js';
@@ -771,7 +771,10 @@ function _focusStep(ei, si, key, dir) {
 
 // ── Enregistrement des séries (avec file hors-ligne) ─────────────────
 
-async function _saveSerie(set, row) {
+async function _saveSerie(set, serie) {
+  // Identifiant fixé ici : si la réponse se perd, le nouvel envoi retombe
+  // sur la même ligne au lieu de créer un doublon.
+  const row = { ...serie, id: newRowId() };
   let data = null;
   try { ({ data } = await supabase.from('series').insert(row).select().single()); } catch {}
   if (data?.id) { set.dbId = data.id; set.syncId = null; return; }

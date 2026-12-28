@@ -16,6 +16,7 @@ import { initOnboarding, checkOnboardingDone, resetOnboardingDone } from '../pag
 import { openQuickLaunchModal } from './quick-launch.js';
 import { initActiveBar }        from './active-bar.js';
 import { initSyncQueue }        from './sync-queue.js';
+import { initSyncFailures }     from './sync-failures.js';
 import { initReminders }        from './reminders.js';
 import { capturePendingCode, hasPendingCode } from './coaching.js';
 import { hasActiveSeance }      from '../pages/seance-active.js';
@@ -389,6 +390,7 @@ function _launchApp() {
   initRouter();
   initQuickLaunchLongPress();
   initActiveBar();
+  initSyncFailures();
   initSyncQueue();
   initReminders();
   // Arrivée par un lien d'invitation coach : l'onglet Coaching propose
