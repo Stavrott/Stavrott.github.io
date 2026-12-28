@@ -6,6 +6,7 @@ import { bodyMapHTML, highlightMuscles, groupsFromMuscleNames } from '../js/body
 import { SET_TYPES, setTypeOf, isWorkingRow, setTypeClass, setTypeLabel } from '../js/set-types.js';
 import { formatDuree } from '../js/metrics.js';
 import { fetchAll } from '../js/perf.js';
+import { hasPending } from '../js/sync-queue.js';
 
 // ── Chargement de la page ─────────────────────────────────────────────
 
@@ -161,6 +162,8 @@ async function _repairIncompleteSessions() {
     let count = 0;
 
     for (const { id } of incomplete) {
+      // Terminée, mais pas encore synchronisée : ses vraies valeurs arrivent.
+      if (hasPending('seances', id)) continue;
       const fixed = await _recomputeFromSeries(id, ctx);
       if (!fixed) continue;
 

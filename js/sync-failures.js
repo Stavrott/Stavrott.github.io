@@ -60,8 +60,8 @@ function _open() {
   document.getElementById('sf-retry')?.addEventListener('click', async () => {
     closeModal();
     if (!navigator.onLine) { showToast('Pas de réseau : réessaie une fois connecté', 'warning'); return; }
-    await retryFailed();
-    if (!failedItems().length) showToast('Données renvoyées', 'success');
+    if (await retryFailed()) showToast('Données renvoyées', 'success');
+    else if (!failedItems().length) showToast('Envoi dès que le réseau revient', 'info');
   });
 }
 

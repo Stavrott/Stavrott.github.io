@@ -1,9 +1,11 @@
 // ── File d'attente hors-ligne ──────────────────────────────────────────
 // En salle, le réseau coupe souvent (sous-sol, Wi-Fi captif). Une série
-// validée ne doit jamais être perdue pour autant : si l'écriture échoue,
-// elle part dans cette file (localStorage) et est rejouée dès que le
-// réseau revient — à l'ouverture de l'app, toutes les 30 s et à chaque
-// retour en ligne. L'ordre des opérations est respecté.
+// validée ne doit jamais être perdue pour autant : chaque écriture d'une
+// séance entre d'abord dans cette file (localStorage), qui est envoyée
+// aussitôt, puis rejouée si besoin — à l'ouverture de l'app, toutes les
+// 30 s et à chaque retour en ligne. L'ordre des opérations est respecté.
+// Un seul chemin d'écriture : une valeur ancienne en attente ne peut pas
+// écraser une valeur plus récente envoyée en direct.
 //
 // Une opération que la base refuse (contrainte, colonne absente…) ne bloque
 // pas les suivantes et n'est jamais jetée : elle passe dans une liste
@@ -14,7 +16,7 @@ import { currentUser } from './auth.js';
 
 const KEY = 'forme_sync_queue';
 const KEY_FAILED = 'forme_sync_failed';
-let _busy = false;
+let _envoi = null; // envoi en cours, partagé par tous les appelants
 let _started = false;
 
 function _read(key) {
@@ -56,28 +58,67 @@ export function newRowId() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+// Une opération n'est « en attente » pour l'utilisateur qu'une fois passé
+// le temps d'un envoi normal, sinon l'indicateur clignoterait à chaque série.
+const _DELAI_NORMAL_MS = 3000;
+
 function _push(op) {
-  const it = { id: _newId(), uid: currentUser?.id ?? null, tries: 0, ...op };
+  const it = { id: _newId(), uid: currentUser?.id ?? null, at: Date.now(), tries: 0, ...op };
   _save([..._load(), it]);
+  setTimeout(_notifyChange, _DELAI_NORMAL_MS + 100);
   return it.id;
 }
 
-export function pendingCount() { return _load().filter(_isMine).length; }
+export function pendingCount() {
+  return _load().filter(it => _isMine(it)
+    && (!navigator.onLine || !it.at || Date.now() - it.at > _DELAI_NORMAL_MS)).length;
+}
+
+const _rowIdOf = it => (it.op === 'insert' ? it.row?.id : it.matchId);
+
+// Une ligne a-t-elle encore des écritures à envoyer ?
+export function hasPending(table, rowId) {
+  return [..._load(), ..._read(KEY_FAILED)].some(x => x.table === table && _rowIdOf(x) === rowId);
+}
 
 export function enqueueInsert(table, row) {
   return _push({ op: 'insert', table, row: { ...row, id: row.id ?? newRowId() } });
 }
 
+// Une ligne n'a jamais deux corrections en file : la nouvelle complète
+// l'insertion ou la modification qui attend déjà.
 export function enqueueUpdate(table, matchId, changes) {
-  // La ligne attend encore d'être créée : on corrige l'insertion elle-même.
-  const waiting = [..._load(), ..._read(KEY_FAILED)]
-    .find(x => x.op === 'insert' && x.table === table && x.row?.id === matchId);
-  if (waiting && patchQueuedInsert(waiting.id, changes)) return;
+  for (const key of [KEY, KEY_FAILED]) {
+    const list = _read(key);
+    const it = list.find(x => x.table === table && x.op !== 'delete' && _rowIdOf(x) === matchId);
+    if (!it) continue;
+    Object.assign(it.op === 'insert' ? it.row : it.changes, changes);
+    _write(key, list);
+    _notifyChange();
+    return;
+  }
   _push({ op: 'update', table, matchId, changes });
 }
 
+// La suppression remplace tout ce qui attendait pour cette ligne. Elle part
+// même si l'insertion n'a pas été confirmée : la réponse a pu se perdre.
 export function enqueueDelete(table, matchId) {
+  const garde = x => !(x.table === table && _rowIdOf(x) === matchId);
+  _write(KEY_FAILED, _read(KEY_FAILED).filter(garde));
+  _write(KEY, _load().filter(garde));
   _push({ op: 'delete', table, matchId });
+}
+
+// Séance ouverte avec une version antérieure : identifiant de ligne d'une
+// série connue seulement par son numéro dans la file.
+export function rowIdOfQueued(id) {
+  _fixerIdentifiants();
+  return [..._load(), ..._read(KEY_FAILED)].find(x => x.id === id)?.row?.id ?? null;
+}
+
+function _fixerIdentifiants() {
+  if (!_load().some(x => x.op === 'insert' && !x.row.id)) return;
+  _write(KEY, _load().map(x => (x.op === 'insert' && !x.row.id ? { ...x, row: { ...x.row, id: newRowId() } } : x)));
 }
 
 // ── Tâches ────────────────────────────────────────────────────────────
@@ -88,41 +129,19 @@ const _tasks = new Map();
 export function registerTask(name, run) { _tasks.set(name, run); }
 export function enqueueTask(name, payload) { return _push({ op: 'task', name, payload }); }
 
-// Une série encore en attente qu'on dé-valide : on la retire de la file.
-// La première tentative a pu aboutir sans que la réponse nous parvienne,
-// donc on demande aussi la suppression de la ligne (sans effet si absente).
-export function cancelQueued(id) {
-  const it = [..._load(), ..._read(KEY_FAILED)].find(x => x.id === id);
-  if (!it) return;
-  _write(KEY_FAILED, _read(KEY_FAILED).filter(x => x.id !== id));
-  _save(_load().filter(x => x.id !== id));
-  if (it.op === 'insert' && it.row?.id) enqueueDelete(it.table, it.row.id);
-}
-
-// Valeur corrigée sur une série encore en attente.
-export function patchQueuedInsert(id, changes) {
-  for (const key of [KEY, KEY_FAILED]) {
-    const list = _read(key);
-    const it = list.find(x => x.id === id && x.op === 'insert');
-    if (!it) continue;
-    Object.assign(it.row, changes);
-    _write(key, list);
-    _notifyChange();
-    return true;
-  }
-  return false;
-}
-
 // ── Échecs ────────────────────────────────────────────────────────────
 
 export function failedItems() { return _read(KEY_FAILED).filter(_isMine); }
 
-export function retryFailed() {
+// Renvoie true si toutes les opérations relancées sont bien parties.
+export async function retryFailed() {
   const mine = failedItems().map(({ error, ...it }) => ({ ...it, tries: 0 }));
   _write(KEY_FAILED, _read(KEY_FAILED).filter(x => !_isMine(x)));
   // En tête de file : ces opérations sont antérieures à celles en attente.
   _save([...mine, ..._load()]);
-  return flushQueue();
+  await flushQueue();
+  const ids = new Set(mine.map(x => x.id));
+  return ![..._load(), ..._read(KEY_FAILED)].some(x => ids.has(x.id));
 }
 
 export function discardFailed() {
@@ -158,54 +177,59 @@ async function _run(it) {
   return null;
 }
 
-function _onDone(it, cur, q) {
-  const reste = q.filter(x => x.id !== it.id);
-  // Valeur corrigée pendant l'envoi : la correction repart en mise à jour.
-  if (it.op === 'insert' && JSON.stringify(cur.row) !== JSON.stringify(it.row)) {
-    const { id, ...changes } = cur.row;
-    reste.unshift({ id: _newId(), uid: it.uid, op: 'update', table: it.table, matchId: id, changes, tries: 0 });
-  }
-  _save(reste);
-  if (it.op === 'insert') {
-    window.dispatchEvent(new CustomEvent('forme-sync-inserted', { detail: { localId: it.id, id: it.row.id, table: it.table } }));
+// Sans session valide (jeton expiré que le réseau n'a pas permis de
+// renouveler), les requêtes partent en anonyme : une modification ne touche
+// alors aucune ligne, sans erreur. On attend plutôt.
+export async function sessionValide() {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return !!currentUser && data?.session?.user?.id === currentUser.id;
+  } catch {
+    return false;
   }
 }
 
-export async function flushQueue() {
-  if (_busy || !navigator.onLine || !currentUser) return;
-  _busy = true;
-  let echecs = 0;
-  try {
-    // Opérations mises en file par une version antérieure, sans identifiant
-    // de ligne : on le fixe avant le premier envoi.
-    if (_load().some(x => x.op === 'insert' && !x.row.id)) {
-      _save(_load().map(x => (x.op === 'insert' && !x.row.id ? { ...x, row: { ...x.row, id: newRowId() } } : x)));
-    }
+const _contenu = it => JSON.stringify(it.op === 'insert' ? it.row : it.changes ?? null);
 
-    for (const { id } of _load().filter(_isMine)) {
-      const it = _load().find(x => x.id === id);
-      if (!it) continue; // annulée entre-temps
-      let error = null;
-      try { error = await _run(it); } catch (e) { error = { message: String(e) }; }
-      const q = _load();
-      const cur = q.find(x => x.id === id);
-      if (!cur) continue;
-      if (!error) { _onDone(it, cur, q); continue; }
-      if (isPermanentError(error)) {
-        console.warn('[sync] opération refusée par la base', cur, error);
-        _write(KEY_FAILED, [..._read(KEY_FAILED), { ...cur, error: { code: error.code, message: error.message } }]);
-        _save(q.filter(x => x.id !== id));
-        echecs++;
-        continue;
-      }
-      cur.tries = (cur.tries || 0) + 1;
-      _save(q);
-      break; // réseau indisponible : on garde l'ordre et on réessaiera
+async function _flush() {
+  let echecs = 0;
+  const vus = new Set();
+  _fixerIdentifiants();
+  while (navigator.onLine && await sessionValide()) {
+    // Relue à chaque tour : ce qui arrive pendant l'envoi part dans la foulée.
+    const it = _load().find(x => _isMine(x) && !vus.has(x.id));
+    if (!it) break;
+    let error = null;
+    try { error = await _run(it); } catch (e) { error = { message: String(e) }; }
+    const q = _load();
+    const cur = q.find(x => x.id === it.id);
+    if (!cur) continue; // annulée entre-temps
+    if (!error) {
+      // Corrigée pendant l'envoi : elle reste en file et repart aussitôt,
+      // la même ligne est réécrite.
+      if (_contenu(cur) === _contenu(it)) _save(q.filter(x => x.id !== it.id));
+      continue;
     }
-  } finally {
-    _busy = false;
-    if (echecs) window.dispatchEvent(new CustomEvent('forme-sync-failed', { detail: { count: echecs } }));
+    vus.add(it.id);
+    if (isPermanentError(error)) {
+      console.warn('[sync] opération refusée par la base', cur, error);
+      _write(KEY_FAILED, [..._read(KEY_FAILED), { ...cur, error: { code: error.code, message: error.message } }]);
+      _save(q.filter(x => x.id !== it.id));
+      echecs++;
+      continue;
+    }
+    cur.tries = (cur.tries || 0) + 1;
+    _save(q);
+    break; // réseau indisponible : on garde l'ordre et on réessaiera
   }
+  if (echecs) window.dispatchEvent(new CustomEvent('forme-sync-failed', { detail: { count: echecs } }));
+}
+
+// Résolue quand la file a été envoyée, ou que l'envoi s'est interrompu.
+export function flushQueue() {
+  if (!currentUser) return Promise.resolve();
+  _envoi ??= _flush().finally(() => { _envoi = null; });
+  return _envoi;
 }
 
 export function initSyncQueue() {

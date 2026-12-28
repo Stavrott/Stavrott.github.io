@@ -405,6 +405,7 @@ export function initTimer() {
     if (isRunning) { pause(); _annulerPush(); }
     else {
       if (remaining <= 0) { remaining = totalTime || APP_CONFIG.defaultRestTime; }
+      runToken++; // annule la fermeture automatique d'un repos tout juste fini
       start();
       _programmerPush(remaining);
     }

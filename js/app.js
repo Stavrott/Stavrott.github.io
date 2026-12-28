@@ -1,6 +1,6 @@
 import { initAuth, signIn, signUp, signOut, resetPassword, updatePassword, getUserPrenom, currentUser } from './auth.js';
 import { initRouter, registerPage, navigate } from './router.js';
-import { showToast, lsGet, lsSet, openModal, closeModal, localDateStr } from './utils.js';
+import { showToast, lsGet, lsSet, lsRemove, openModal, closeModal, localDateStr } from './utils.js';
 import { exportAllData as exportData, importAllData, isRecoveryLink, linkError } from './supabase.js';
 import { getProfilSummary } from '../pages/profil.js';
 
@@ -179,7 +179,11 @@ function _authErrFr(msg = '') {
 
 // Lien « mot de passe oublié » : on demande le nouveau mot de passe avant
 // d'ouvrir l'appli.
-let _recovering = isRecoveryLink;
+// Mémorisé jusqu'au bout : le lien ne sert qu'une fois, un rechargement de
+// la page ne doit pas faire sauter cette étape.
+let _recovering = isRecoveryLink || lsGet('recuperation') === true;
+if (isRecoveryLink) lsSet('recuperation', true);
+function _endRecovery() { _recovering = false; lsRemove('recuperation'); }
 let _showNewPassword = () => {};
 
 function initAuthUI() {
@@ -291,7 +295,7 @@ function initAuthUI() {
     btn.textContent = 'Enregistrement…';
     try {
       await updatePassword(password);
-      _recovering = false;
+      _endRecovery();
       showToast('Mot de passe modifié', 'success');
       _onLoggedIn(currentUser);
     } catch (err) {
@@ -300,6 +304,11 @@ function initAuthUI() {
       btn.disabled = false;
       btn.textContent = 'Enregistrer';
     }
+  });
+
+  document.getElementById('btn-newpass-later')?.addEventListener('click', () => {
+    _endRecovery();
+    _onLoggedIn(currentUser);
   });
 
   _showNewPassword = () => {
@@ -418,6 +427,7 @@ function showAuth() {
   // précédent (bouton resté sur « Connexion… », appli déjà initialisée qui
   // ne se réaffichait plus à la connexion suivante).
   if (_appInitialized) { location.reload(); return; }
+  _endRecovery();
   document.getElementById('auth-screen').classList.remove('hidden');
   document.getElementById('onboarding-screen').classList.add('hidden');
   document.getElementById('main-app').classList.add('hidden');
