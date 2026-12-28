@@ -1,0 +1,65 @@
+const {chromium}=require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
+const PART=process.argv[2],PORT=+(process.env.P||8141);const ROOT=path.join(__dirname,'..'),X='<img src=x onerror=window.__xss=1>',U='00000000-0000-4000-8000-000000000001';
+const T={profils:[{id:1,user_id:U,prenom:X,frequence:3,poids_kg:80}],seances:[],series:[],programmes:[],nutrition:[],objectifs_nutrition:[],exercices_custom:[{id:'c1',user_id:U,nom:X,groupe:X,materiel:X,muscles:[X],type_metrique:'kg_reps',description:X}],historique_poids:[],routines:[],programmes_assignes:[],push_subscriptions:[]};
+const P={id:'p1',user_id:U,nom:X,description:X,structure:[{nom:X,exercices:[{nom:'Squat',type_metrique:'kg_reps',repos_inter:90,uid:'"><img src=x onerror=window.__xss=1>',series:[{uid:'a',poids:20,reps:10,repos:X,type:'echauffement'},{uid:'b',poids:X,reps:5,repos:90}]}]}]};
+T.programmes.push(P);
+let slow=0,down=false,lose=false,reject=false,log=[],pw=null,push=[];
+const srv=http.createServer((q,r)=>{let p=q.url.split('?')[0];if(p=='/')p='/index.html';const f=path.join(ROOT,p);if(!fs.existsSync(f)){r.writeHead(404);return r.end()}
+ r.writeHead(200,{'content-type':{'.js':'text/javascript','.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.json':'application/json'}[path.extname(f)]||'application/octet-stream'});r.end(fs.readFileSync(f))}).listen(+PORT);
+const b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
+const jwt=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:U,exp:4e9,role:'authenticated'})+'.c2ln';
+const user={id:U,email:'t@t.fr',aud:'authenticated',user_metadata:{prenom:X}};
+async function route(rt){const rq=rt.request(),u=new URL(rq.url());
+ if(u.host=='127.0.0.1:'+PORT)return rt.continue();
+ if(u.host.includes('jsdelivr'))return rt.fulfill({contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:fs.readFileSync(process.env.SUPABASE_JS)});
+ if(!u.host.includes('supabase.co'))return rt.abort();
+ const h={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'};
+ const ok=(b,s=200)=>rt.fulfill({status:s,headers:h,contentType:'application/json',body:JSON.stringify(b)});
+ if(rq.method()=='OPTIONS')return ok({});
+ if(slow)await new Promise(r=>setTimeout(r,slow));if(down)return rt.abort();
+ if(u.pathname.includes('/auth/')){if(rq.method()=='PUT'){pw=rq.postDataJSON().password;}if(u.pathname.endsWith('/signup'))return ok({...user,id:U});return ok(user)}
+ if(u.pathname.includes('/functions/')){const id='n'+push.length;push.push(rq.method()+' '+(rq.postData()||''));return ok({ok:true,id})}
+ if(u.pathname.includes('/rpc/'))return ok([]);
+ const t=u.pathname.split('/').pop();const rows=T[t]||[];const m=x=>[...u.searchParams].every(([k,v])=>{if(v.startsWith('eq.'))return String(x[k])==v.slice(3);if(v.startsWith('neq.'))return x[k]!=v.slice(4);if(v.startsWith('gt.'))return Number(x[k])>Number(v.slice(3));if(v=='is.null')return x[k]==null;return true});
+ const one=(rq.headers().accept||'').includes('object');const M=rq.method();
+ if(M!='GET')log.push(M+' '+t);
+ if(M=='GET'||M=='HEAD'){let r=rows.filter(m);if(one)return r.length?ok(r[0]):ok({code:'PGRST116',message:'0'},406);return rt.fulfill({status:200,headers:{...h,'content-range':'0-0/'+r.length,'access-control-expose-headers':'content-range'},contentType:'application/json',body:JSON.stringify(r)})}
+ if(reject&&t=='series'&&M=='POST')return ok({code:'23514',message:'refus test'},400);
+ if(M=='POST'){let b=rq.postDataJSON();b=Array.isArray(b)?b:[b];const out=b.map(x=>{const ex=rows.find(y=>(x.id&&y.id==x.id)||(t=='profils'&&y.user_id==x.user_id));if(ex){if((rq.headers().prefer||'').includes('merge'))return Object.assign(ex,x);return ex}const n={id:x.id||'r'+Math.random(),created_at:new Date().toISOString(),type_serie:'normale',duree_minutes:null,...x};rows.push(n);return n});
+  if(lose)return rt.abort();return ok(one?out[0]:out,201)}
+ if(M=='PATCH'){const r=rows.filter(m);r.forEach(x=>Object.assign(x,rq.postDataJSON()));return ok(one?r[0]:r)}
+ if(M=='DELETE'){T[t]=rows.filter(x=>!m(x));return ok([])}}
+let ko=0;const ck=(n,c,d='')=>{if(!c)ko++;console.log((c?'OK ':'KO ')+n,c?'':d)};
+(async()=>{const br=await chromium.launch();
+ async function ouvre(hash='',logged=true){const c=await br.newContext({viewport:{width:390,height:+(process.env.H||844)},serviceWorkers:'block'});await c.route('**/*',route);
+  if(logged)await c.addInitScript(([k,s,U])=>{localStorage.setItem(k,s);localStorage.setItem('onboarding_done_'+U,'true')},['sb-ytkrjraoqmroankhidip-auth-token',JSON.stringify({access_token:jwt,refresh_token:'r',expires_at:4e9,expires_in:1e9,token_type:'bearer',user}),U]);
+  const p=await c.newPage();p.setDefaultTimeout(4000);p.errs=[];p.on('pageerror',e=>p.errs.push(String(e)));p.on('console',m=>{if(m.type()=='error'&&!/Failed to load|push\]/.test(m.text()))p.errs.push(m.text())});await p.goto('http://127.0.0.1:'+PORT+'/'+hash);await p.waitForTimeout(1200);return p}
+
+ T.profils[0]={id:1,user_id:U,prenom:'Axel',frequence:3,poids_kg:80,taille_cm:180,age:30,sexe:'homme',objectif:'hypertrophie'};user.user_metadata.prenom='Axel';T.exercices_custom=[];
+ T.programmes=[{id:'p',user_id:U,nom:'Push Pull Legs',structure:[{nom:'Push',exercices:[{nom:'Développé couché',type_metrique:'kg_reps',repos_inter:90,uid:'x',series:[{uid:'a',poids:80,reps:8,repos:90},{uid:'b',poids:80,reps:8,repos:90},{uid:'c',poids:80,reps:8,repos:90}]}]}]}];
+ const now=Date.now();[1,3,5,8,10,13,15,17,20,24].forEach((d,i)=>{const t=new Date(now-d*864e5),id='s'+i;T.seances.push({id,user_id:U,nom:['Push','Pull','Legs'][i%3],date:t.toISOString().slice(0,10),duree_minutes:62-i,calories_estimees:320,muscles_travailles:[['Pectoraux','Triceps'],['Dorsaux','Biceps'],['Quadriceps','Fessiers']][i%3],records:i==1?[{exercice:'Tractions',poids:90,reps:5,type:'charge'}]:null});['Développé couché','Tirage vertical','Squat'].slice(i%3,i%3+1).forEach(n=>[1,2,3,4].forEach(k=>T.series.push({id:id+k,user_id:U,seance_id:id,exercice_nom:n,numero_serie:k,poids_kg:85-i,repetitions:8,type_serie:'normale',created_at:new Date(+t+k*2e5).toISOString()})))});
+
+ const J=new Date().toISOString().slice(0,10),M=(id,nom,c,p,g,l,h)=>({id,user_id:U,date:J,nom,calories:c,proteines:p,glucides:g,lipides:l,heure:h+':00',created_at:J+'T'+h+':00Z'});
+ T.nutrition=process.argv[3]=='vide'?[]:[M('n1','Petit-déjeuner',560,32,70,17,'08:15'),M('n2','Café',5,0,1,0,'10:00'),M('n3','Poulet riz brocolis',860,58,90,30,'12:45'),M('n4','Collation',200,20,15,6,'16:30'),M('n5','Collation',180,20,15,4,'18:10')];
+ T.objectifs_nutrition=[{user_id:U,calories:2300,proteines:170,glucides:235,lipides:75}];
+ T.programmes[0].structure[0].exercices=[{nom:'Squat',type_metrique:'kg_reps',repos_inter:90,uid:'x',series:[1,2,3].map(k=>({uid:'a'+k,poids:102.5,reps:8,repos:90}))},{nom:'Leg extension',type_metrique:'kg_reps',repos_inter:90,uid:'y',series:[1,2].map(k=>({uid:'b'+k,poids:55,reps:12,repos:90}))}];
+
+ let sansCol=false;const p=await ouvre('#nutrition');
+ await p.route('**/rest/v1/nutrition**',async r=>{const q=r.request();if(sansCol&&['POST','PATCH'].includes(q.method())&&'heure' in [q.postDataJSON()].flat()[0])return r.fulfill({status:400,headers:{'access-control-allow-origin':'*'},contentType:'application/json',body:JSON.stringify({code:'PGRST204',message:"Could not find the 'heure' column"})});return r.fallback()});
+ const add=async(nom,cal,h,m=[])=>{await p.click('[data-ajout]');await p.fill('#prise-nom',nom);if(cal!=='')await p.fill('#prise-cal',cal);await p.fill('#prise-heure',h);if(m.length){await p.fill('#prise-prot',m[0]);await p.fill('#prise-gluc',m[1]);await p.fill('#prise-lip',m[2])}await p.click('#prise-ok');await p.waitForTimeout(500)};
+ const noms=()=>p.$$eval('[data-prise] b',x=>x.map(e=>e.textContent));
+ ck('5 prises, dont 2 collations',(await noms()).filter(x=>x=='Collation').length==2);
+ await add('Collation','150','21:00');await add('Carré de chocolat','','07:00',['1','6','4']);
+ const n=await noms();ck('troisième collation ajoutée',n.filter(x=>x=='Collation').length==3&&n[0]=='Collation');
+ ck('rangé par heure',n.at(-1)=='Carré de chocolat',n+'');ck('calories calculées',T.nutrition.at(-1).calories==64,T.nutrition.at(-1).calories);
+ await add(X,'10','22:00');ck('nom échappé',!(await p.evaluate(()=>window.__xss)));
+ await p.click('[data-prise]');ck('pas de suppr. par erreur',(await p.inputValue('#prise-nom'))==X);await p.fill('#prise-nom','Tisane');await p.click('#prise-ok');await p.waitForTimeout(500);ck('corrigé sans doublon',(await noms())[0]=='Tisane'&&T.nutrition.length==8);
+ await p.click('[data-prise]');await p.click('#prise-suppr');await p.click('#confirm-ok');await p.waitForTimeout(500);ck('supprimé',T.nutrition.length==7&&!(await noms()).includes('Tisane'));
+ sansCol=true;await add('Sans colonne','100','15:00');ck('colonne absente : gardé quand même',T.nutrition.length==8&&!('heure' in T.nutrition.at(-1)));
+ await p.click('[data-ajout]');await p.click('#prise-recentes [data-i="0"]');ck('remettre la même chose',(await p.inputValue('#prise-nom'))!='');await p.click('#prise-ok');await p.waitForTimeout(500);ck('remis',T.nutrition.length==9);
+ await add('Gros repas','2500','20:00');ck('dépassement annoncé',/au-dessus/.test(await p.textContent('.manger-tete')));
+ await p.click('[data-jour="-1"]');await p.waitForTimeout(500);ck('jour précédent vide',/Rien/.test(await p.textContent('.manger-tete')));await add('Oubli','300','12:00');const hier=new Date(Date.now()-864e5).toISOString().slice(0,10);ck('ajout sur la veille',T.nutrition.at(-1).date==hier,T.nutrition.at(-1).date);
+ await p.click('[data-tab=objectifs]');await p.waitForTimeout(500);ck('objectifs intacts',!!(await p.$('#btn-save-objectifs')));
+ const r=await p.evaluate(async()=>{const c=await import('/js/charge.js');const b={nom:'Squat',materiel:'Barre'},m={nom:'M',materiel:'Machine'};const o=[c.chargeSuivante(b,102.5,1),c.chargeSuivante(b,103,1),c.chargeSuivante(b,20,-1),c.chargeSuivante(b,0,1),c.chargeSuivante(m,55,-1),c.chargeSuivante(m,52,1),c.chargeSuivante({nom:'h',materiel:'Haltères'},10,1),c.disquesParCote(110).disques.join('+'),c.disquesParCote(108.5).reste];c.saveMachine('M',{min:7,pas:7});c.saveSalle({...c.getSalle(),disques:[20,10,5]});o.push(c.chargeSuivante(m,14,1),c.chargeSuivante(b,60,1),c.disquesParCote(110).disques.join('+'),c.chargeHTML(b,320).length>0,c.typeCharge({nom:'Presse à cuisses',materiel:'Machine'}));return JSON.stringify(o)});
+ console.log(r);ck('charge',r==JSON.stringify([105,105,20,20,50,55,null,'25+20',0.5,21,70,'20+20+5',true,null]));
+ ck('pas d’erreur JS',!p.errs.length,p.errs+'');await br.close();process.exit()})()
