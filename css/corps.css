@@ -1,0 +1,160 @@
+/* ══════════════════════════════════════════════════════════════════
+   Charte « Le corps » — chargée en dernier
+   Le corps se colore selon l'effort (accueil, série, repos, fin de
+   séance) et se remplit avec les repas (Manger).
+   ══════════════════════════════════════════════════════════════════ */
+
+:root {
+  --effort-1: color-mix(in srgb, var(--color-primary) 32%, var(--surface));
+  --effort-2: color-mix(in srgb, var(--color-primary) 64%, var(--surface));
+  --effort-3: var(--color-primary);
+}
+
+/* ── Bases ─────────────────────────────────────────────────────── */
+.btn-primary { text-transform: none; letter-spacing: 0; font-weight: 800; }
+.page-title, .section-title { font-weight: 800; }
+
+.bottom-nav {
+  left: 0; right: 0; bottom: 0; transform: none;
+  height: calc(var(--nav-height) + var(--safe-bottom));
+  padding: 0 var(--space-2) var(--safe-bottom);
+  gap: 0;
+  border: none; border-top: 1px solid var(--border);
+  border-radius: 0; box-shadow: none;
+}
+.nav-item { flex: 1; width: auto; height: var(--nav-height); gap: 3px; border-radius: 0; font-size: 12px; }
+.nav-item span { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+.nav-item.active::after { display: none; }
+
+.form-label, .goal-eyebrow, .kpi-label, .card-label { text-transform: none; letter-spacing: 0; font-size: var(--font-size-sm); color: var(--text-secondary); }
+.modal, .modal-sheet { background: var(--background); }
+/* La corbeille reste accessible sans crier sur chaque ligne. */
+.list-item [data-del-seance] { color: var(--text-muted) !important; }
+.accueil-regler { position: absolute; right: var(--space-4); z-index: 2; }
+
+/* ── Silhouettes ───────────────────────────────────────────────── */
+.silhouettes { display: flex; justify-content: center; gap: var(--space-5); }
+.silhouette { display: block; height: 100%; width: auto; }
+.silhouettes g { transition: fill 300ms ease; }
+.silhouette polygon { stroke: var(--background); stroke-width: 0.6; stroke-linejoin: round; }
+.effort-legende {
+  display: flex; justify-content: center; gap: var(--space-4);
+  font-size: var(--font-size-sm); color: var(--text-secondary);
+}
+.effort-legende i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; }
+
+/* ── Accueil ───────────────────────────────────────────────────── */
+.corps-date { font-size: var(--font-size-md); color: var(--text-secondary); }
+.corps-date::first-letter { text-transform: uppercase; }
+.corps-titre { font-size: 2rem; font-weight: 900; line-height: 1.1; letter-spacing: -0.01em; max-width: 9.5em; }
+.corps-accueil .silhouettes { height: 290px; margin: var(--space-4) 0 var(--space-3); }
+.corps-texte { margin-top: var(--space-4); font-size: var(--font-size-md); line-height: 1.4; }
+
+/* ── Série en cours ────────────────────────────────────────────── */
+.focus-main { align-items: stretch; text-align: left; padding-top: var(--space-3); }
+.focus-title { font-size: 1.9rem; font-weight: 900; line-height: 1.08; }
+.focus-hint, .focus-record { margin-top: 3px; font-size: var(--font-size-sm); }
+.focus-visuel { display: flex; gap: var(--space-4); align-items: center; margin-top: var(--space-3); }
+.focus-photos { flex: 1; min-width: 0; display: flex; gap: 4px; }
+.focus-photos img { flex: 1; width: 0; min-width: 0; height: 124px; object-fit: cover; object-position: 50% 30%; border-radius: var(--radius-md); display: block; background: var(--surface-2); }
+.focus-photos img:only-child { object-fit: contain; }
+.focus-photos:empty { display: none; }
+.focus-visuel .silhouettes { height: 124px; flex-shrink: 0; margin: 0 auto; }
+.focus-sentir { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--font-size-sm); color: var(--text-secondary); }
+.focus-replier { flex-shrink: 0; margin-left: auto; min-height: 40px; font-size: var(--font-size-sm); font-weight: 700; color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+.focus-serie { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; font-weight: 800; font-size: var(--font-size-lg); }
+.focus-serie .focus-dots { margin: 0; }
+.focus-dot { width: 22px; height: 7px; border-radius: 3px; }
+.focus-dot.is-warmup { width: 12px; height: 7px; }
+.focus-dock .focus-steppers { margin-top: 0; }
+.focus-steppers { margin-top: var(--space-2); flex-wrap: nowrap; }
+.focus-steppers:has(> :nth-child(3)) { flex-wrap: wrap; }
+.focus-stepper { flex: 1; justify-content: space-between; background: var(--surface); border-radius: var(--radius-lg); }
+.focus-step-btn { background: var(--background); color: var(--text-primary); border-radius: var(--radius-md); }
+.focus-step-label { font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: lowercase; order: 2; color: var(--text-secondary); }
+.focus-step-mid { width: auto; flex: 1; min-width: 0; }
+.focus-step-input { width: 100%; font-size: 1.5rem; font-weight: 900; }
+.focus-done, .focus-chrono { align-self: center; }
+.focus-link { align-self: center; }
+.focus-sub { margin-top: var(--space-4); font-size: var(--font-size-md); color: var(--text-primary); }
+
+.charge { text-align: center; }
+.charge:empty { display: none; }
+.charge-svg { display: block; width: 100%; max-width: 224px; margin: 0 auto; }
+.charge-pied { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; column-gap: 0; }
+.charge-txt { font-size: var(--font-size-sm); color: var(--text-secondary); }
+.charge-regler { min-height: 40px; padding: 0 var(--space-3); font-size: var(--font-size-sm); font-weight: 700; color: var(--color-primary); text-decoration: underline; text-underline-offset: 3px; }
+.ch-tige { fill: var(--text-muted); }
+.ch-plein { fill: var(--text-primary); }
+.ch-vide { fill: var(--surface-3); }
+.ch-goupille { fill: var(--color-primary); }
+.ch-num, .ch-num-vide { text-anchor: middle; font-weight: 800; fill: var(--background); }
+.ch-num-vide { fill: var(--text-secondary); }
+
+/* ── Repos ─────────────────────────────────────────────────────── */
+.timer-sheet { gap: var(--space-5); }
+.timer-sheet-label { font-size: 1.9rem; font-weight: 900; letter-spacing: 0; text-transform: none; color: var(--text-primary); }
+.timer-corps .silhouettes { height: min(30dvh, 260px); }
+.timer-corps:empty { display: none; }
+.timer-ring-wrap { width: 190px; height: 190px; }
+.timer-display { font-size: 3.4rem; font-weight: 900; color: var(--color-primary); }
+.timer-ring-fill, .timer-ring-fill.warning { stroke: var(--color-primary); }
+.timer-next-label { text-transform: none; letter-spacing: 0; }
+
+/* ── Fin de séance ─────────────────────────────────────────────── */
+.fin-titre { font-size: 1.8rem; font-weight: 900; line-height: 1.1; }
+.fin-sous { margin-top: 4px; color: var(--text-secondary); font-size: var(--font-size-md); }
+.fin-sous::first-letter { text-transform: uppercase; }
+.recap .silhouettes { height: 250px; margin: var(--space-4) 0; }
+
+/* ── Manger ────────────────────────────────────────────────────── */
+.jour-nav { display: flex; align-items: center; justify-content: space-between; }
+.jour-nav strong { font-size: var(--font-size-md); font-weight: 800; }
+.jour-nav strong::first-letter { text-transform: uppercase; }
+.jour-nav .icon-btn { width: 44px; height: 44px; }
+.jour-nav .icon-btn:disabled { opacity: 0.25; }
+.manger-tete { margin: var(--space-2) 0 var(--space-3); }
+.manger-tete h2 { font-size: 1.9rem; font-weight: 900; line-height: 1.1; }
+.manger-tete p { color: var(--text-secondary); margin-top: 3px; }
+.manger { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
+.corps-rempli { position: sticky; top: var(--space-4); height: 440px; align-self: end; }
+.corps-rempli .silhouette { width: 100%; height: 100%; }
+.prises { display: flex; flex-direction: column; min-height: 440px; }
+.prise {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%;
+  min-height: 74px; padding: 6px 0 6px 10px; text-align: left; color: inherit;
+  border-top: 1px solid var(--border); border-left: 5px solid var(--prise, transparent);
+}
+.prise svg { width: 54px; height: 54px; flex-shrink: 0; }
+.prise-corps { min-width: 0; flex: 1; }
+.prise time { display: block; font-size: 12px; color: var(--text-secondary); }
+.prise b { display: block; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.prise span { display: block; font-size: 13px; color: var(--text-secondary); }
+.prise-ajout { border-left-color: var(--surface-3); }
+.prise-ajout b { color: var(--color-primary); }
+.assiette-bord { fill: var(--surface); stroke: var(--surface-4); stroke-width: 3; }
+.macro-p { fill: var(--macro-p); } .macro-g { fill: var(--macro-g); } .macro-l { fill: var(--macro-l); }
+:root { --macro-p: #C44B3A; --macro-g: #E9B949; --macro-l: #5D8A4E; }
+.macros-lignes { display: grid; gap: var(--space-3); margin: var(--space-5) 0; }
+.macros-lignes div div { display: flex; justify-content: space-between; font-size: var(--font-size-sm); }
+.macros-lignes b { font-weight: 800; }
+.macros-lignes i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; }
+.macros-lignes p { height: 7px; margin-top: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.macros-lignes p s { display: block; height: 100%; }
+.manger-bilan { border-top: 1px solid var(--border); padding-top: var(--space-4); line-height: 1.45; }
+.manger-bilan strong { font-weight: 800; }
+.choix { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.choix button { min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-md); background: var(--surface); font-weight: 700; font-size: var(--font-size-sm); color: var(--text-primary); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choix button[aria-pressed="true"] { background: var(--color-primary); color: var(--color-primary-ink); }
+.prise-form { display: grid; gap: var(--space-4); }
+@media (max-width: 350px) { .prise svg { display: none; } }
+@media (prefers-reduced-motion: reduce) { .silhouettes g { transition: none; } }
+
+/* Téléphones courts : le dessin de la charge reste au-dessus des réglages. */
+@media (max-height: 790px) {
+  .focus-photos img, .focus-visuel .silhouettes { height: 96px; }
+  .focus-title { font-size: 1.6rem; }
+  .charge-svg { max-width: 190px; }
+  .timer-corps .silhouettes { height: 24dvh; }
+  .timer-ring-wrap { width: 168px; height: 168px; }
+}

@@ -27,8 +27,11 @@ import { hasActiveSeance }      from '../pages/seance-active.js';
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   const meta = document.getElementById('theme-meta');
-  if (meta) meta.content = theme === 'dark' ? '#121212' : '#F2F2EE';
+  if (meta) meta.content = theme === 'dark' ? '#17121C' : '#FFFFFF';
   lsSet('theme', theme);
+  // La couleur par défaut a une variante plus claire sur fond sombre.
+  const accent = lsGet('accent');
+  if (accent) applyAccent(accent);
 }
 
 // ── Couleur d'accent ────────────────────────────────────────────────
@@ -37,7 +40,8 @@ function applyTheme(theme) {
 // luminance de la couleur, pour que les boutons restent lisibles.
 
 const ACCENT_PALETTES = [
-  { id: 'signal',  label: 'Orange signal (défaut)', hex: '#FF4D29' },
+  { id: 'carmin',  label: 'Carmin (défaut)',       hex: '#A3103C' },
+  { id: 'signal',  label: 'Orange signal',          hex: '#FF4D29' },
   { id: 'bleu',    label: 'Bleu électrique',        hex: '#3D7BFF' },
   { id: 'violet',  label: 'Violet',                 hex: '#B18CFF' },
   { id: 'citron',  label: 'Citron',                 hex: '#C8FF4D' },
@@ -45,6 +49,7 @@ const ACCENT_PALETTES = [
   { id: 'menthe',  label: 'Menthe',                 hex: '#3DDCB4' },
 ];
 const DEFAULT_ACCENT = ACCENT_PALETTES[0].hex;
+const DEFAULT_ACCENT_SOMBRE = '#E5486F'; // le carmin est illisible en texte sur fond sombre
 
 function _hexToRgb(hex) {
   const v = hex.replace('#', '');
@@ -75,7 +80,9 @@ function _inkFor(hex) {
 // gardent la valeur neutre définie dans css/variables.css. Les écraser
 // avec des valeurs teintées annulerait la refonte à chaque changement de
 // couleur, puisque les styles en ligne l'emportent sur la feuille.
-function applyAccent(hex) {
+function applyAccent(choix) {
+  const sombre = document.documentElement.getAttribute('data-theme') === 'dark';
+  const hex = sombre && choix.toLowerCase() === DEFAULT_ACCENT.toLowerCase() ? DEFAULT_ACCENT_SOMBRE : choix;
   const root  = document.documentElement.style;
   const hover = _mixHex(hex, '#000000', 0.18);
 
@@ -89,7 +96,7 @@ function applyAccent(hex) {
   root.setProperty('--border-ember',        _rgba(hex, 0.26));
   root.setProperty('--chart-line',          hex);
 
-  lsSet('accent', hex);
+  lsSet('accent', choix);
 }
 
 function initTheme() {
@@ -103,6 +110,13 @@ function initTheme() {
   if (!lsGet('pulse_migrated')) {
     if (!accent || accent.toLowerCase() === '#c9a35c') accent = DEFAULT_ACCENT;
     lsSet('pulse_migrated', '1');
+  }
+  // Passage à la charte « Le corps » : l'orange, ancien défaut enregistré
+  // pour tout le monde, laisse la place au carmin une seule fois. Il reste
+  // proposé dans Apparence.
+  if (!lsGet('corps_migrated')) {
+    if (!accent || accent.toLowerCase() === '#ff4d29') accent = DEFAULT_ACCENT;
+    lsSet('corps_migrated', '1');
   }
   applyAccent(accent || DEFAULT_ACCENT);
 
@@ -411,8 +425,8 @@ function registerPages() {
   registerPage('home',        loadHome,       'Forme');
   registerPage('seances',     loadSeances,    'Séances');
   registerPage('programmes',  loadProgrammes, 'Programmes');
-  registerPage('stats',       loadStats,      'Statistiques');
-  registerPage('nutrition',   loadNutrition,  'Nutrition');
+  registerPage('stats',       loadStats,      'Progrès');
+  registerPage('nutrition',   loadNutrition,  'Manger');
   registerPage('exercices',   loadExercices,  'Exercices');
   registerPage('profil',      loadProfil,     'Mon profil');
 }

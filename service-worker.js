@@ -1,4 +1,4 @@
-const CACHE_NAME = 'forme-v54';
+const CACHE_NAME = 'forme-v55';
 // Polices Google : cache à part, non versionné (elles ne changent pas),
 // pour ne pas les retélécharger à chaque mise à jour de l'appli.
 const FONT_CACHE = 'forme-fonts';
@@ -6,11 +6,12 @@ const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/fonts/space-grotesk-latin.woff2',
+  '/fonts/nunito-latin.woff2',
   '/css/variables.css',
   '/css/main.css',
   '/css/components.css',
   '/css/pulse.css',
+  '/css/corps.css',
   '/js/app.js',
   '/js/config.js',
   '/js/router.js',
@@ -22,6 +23,7 @@ const STATIC_ASSETS = [
   '/js/set-types.js',
   '/js/calories.js',
   '/js/body-map.js',
+  '/js/charge.js',
   '/js/exercisedb.js',
   '/js/quick-launch.js',
   '/js/active-bar.js',

@@ -34,6 +34,20 @@ export const MUSCLES_TO_GROUP = {
   'Transverse': 'Abdominaux', 'Abdominaux inférieurs': 'Abdominaux', 'Obliques': 'Abdominaux',
 };
 
+// Muscle précis → zones du schéma. Sert quand on connaît les muscles un par
+// un : un leg extension colore les quadriceps, pas toute la jambe.
+const MUSCLE_ZONES = {
+  'Quadriceps': ['f-quadriceps'], 'Fessiers': ['b-gluteal'], 'Ischio-jambiers': ['b-hamstring'],
+  'Mollets': ['f-calves', 'b-calves'],   'Gastrocnémiens': ['f-calves', 'b-calves'], 'Soléaire': ['b-left-soleus', 'b-right-soleus'],
+  'Fléchisseurs de hanche': ['f-abductors'], 'Abducteurs': ['f-abductors'], 'Adducteurs': ['b-abductor'],
+  'Trapèzes': ['b-trap'], 'Érecteurs spinaux': ['b-lower-back'],
+  'Grand dorsal': ['b-upper-back'], 'Dorsaux': ['b-upper-back'], 'Rhomboïdes': ['b-upper-back', 'b-trap'],
+  'Deltoïdes antérieurs': ['f-front-deltoids'], 'Deltoïdes latéraux': ['f-front-deltoids', 'b-back-deltoids'],
+  'Deltoïdes postérieurs': ['b-back-deltoids'], 'Obliques': ['f-obliques'],
+  'Brachioradial': ['f-forearm', 'b-forearm'],
+};
+const _zones = m => MUSCLE_ZONES[m] ?? MUSCLE_MAP[MUSCLES_TO_GROUP[m] ?? m]?.ids ?? [];
+
 export function groupsFromMuscleNames(muscles) {
   return [...new Set((muscles ?? []).map(m => MUSCLES_TO_GROUP[m]).filter(Boolean))];
 }
@@ -180,6 +194,50 @@ const BODY_SVG_TEMPLATE = `
 
 export function bodyMapHTML(uid) {
   return BODY_SVG_TEMPLATE.replace(/id="([\w-]+)"/g, (_, id) => `id="${id}-${uid}"`);
+}
+
+// ── Silhouettes en aplat, déjà colorées ────────────────────────────────
+// `counts` : [[muscle, poids], …]. Une seule face si `faces` vaut 'f' ou
+// 'b' ; 'auto' choisit celle où l'effort se voit le mieux.
+let _silhouette = 0;
+
+export function silhouetteHTML(counts, { faces = 'fb', classe = '' } = {}) {
+  const niveaux = new Map();
+  for (const [m, c] of counts ?? []) for (const z of _zones(m)) niveaux.set(z, Math.max(niveaux.get(z) ?? 0, c));
+  const max = Math.max(0, ...niveaux.values());
+  let cotes = faces;
+  if (faces === 'auto') {
+    const total = k => [...niveaux].reduce((t, [z, c]) => t + (z.startsWith(k) ? c : 0), 0);
+    cotes = total('b-') > total('f-') ? 'b' : 'f';
+  }
+  return `<div class="silhouettes ${classe}" aria-hidden="true">${[...cotes].map(k => _face(k, (id) => {
+    const c = niveaux.get(id);
+    return c ? `var(--effort-${c / max > 0.67 ? 3 : c / max > 0.34 ? 2 : 1})` : 'var(--surface-3)';
+  })).join('')}</div>`;
+}
+
+function _face(cote, couleur, defs = '') {
+  const [debut, fin] = cote === 'f' ? ['<!-- ══ AVANT', '<!-- ══ ARRIÈRE'] : ['<!-- ══ ARRIÈRE', null];
+  const i = BODY_SVG_TEMPLATE.indexOf(debut);
+  const bloc = BODY_SVG_TEMPLATE.slice(i, fin ? BODY_SVG_TEMPLATE.indexOf(fin) : undefined);
+  const corps = bloc.slice(bloc.indexOf('<g id='), bloc.lastIndexOf('</g>') + 4)
+    .replace(/<g id="([\w-]+)" fill="[^"]*"/g, (_, id) => `<g style="fill:${couleur(id)}"`);
+  return `<svg viewBox="0 0 100 ${cote === 'f' ? 200 : 216}" class="silhouette">${defs}${corps}</svg>`;
+}
+
+// Corps qui se remplit des pieds à la tête. `tranches` : [{ part, couleur }],
+// `part` étant une fraction de la hauteur (0 → 1).
+export function corpsRempliHTML(tranches) {
+  const id = `remplissage-${++_silhouette}`;
+  let bas = 0;
+  const stops = tranches.map(({ part, couleur }) => {
+    const haut = Math.min(1, bas + part);
+    const s = `<stop offset="${bas}" style="stop-color:${couleur}"/><stop offset="${haut}" style="stop-color:${couleur}"/>`;
+    bas = haut;
+    return s;
+  }).join('') + `<stop offset="${bas}" style="stop-color:var(--surface-3)"/>`;
+  const defs = `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="198" x2="0" y2="0">${stops}</linearGradient></defs>`;
+  return `<div class="corps-rempli" aria-hidden="true">${_face('f', () => `url(#${id})`, defs)}</div>`;
 }
 
 // `weights` (facultatif) : { groupe: 0 → 1 }. Plus le poids est fort, plus
