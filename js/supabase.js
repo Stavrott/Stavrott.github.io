@@ -1,6 +1,12 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/+esm';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
+// Arrivée par un lien reçu par e-mail. Lu avant la création du client, qui
+// consomme puis efface ces paramètres de l'adresse.
+const _lien = new URLSearchParams(location.hash.slice(1));
+export const isRecoveryLink = _lien.get('type') === 'recovery' && _lien.has('access_token');
+export const linkError = _lien.get('error_code') || _lien.get('error');
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     persistSession: true,
