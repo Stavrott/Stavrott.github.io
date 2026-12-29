@@ -9,7 +9,7 @@ import { SET_TYPES, DEFAULT_SET_TYPE, setTypeOf, isWorkingSet, setTypeLabel, set
 import { estimateCaloriesSeance, musclesTravailles, sportMinutes } from '../js/calories.js';
 import { muscleShares, muscleBarsHTML, formatKg, goalOf, localKey, mondayOf } from '../js/pulse-ui.js';
 import { silhouetteHTML } from '../js/body-map.js';
-import { chargeHTML, chargeSuivante, typeCharge, getSalle, saveSalle, getMachine, saveMachine, DISQUES } from '../js/charge.js';
+import { chargeHTML, chargeSuivante, typeCharge, getSalle, saveSalle, getMachine, saveMachine, poidsAVide, DISQUES, TYPES_CHARGE } from '../js/charge.js';
 import { getPoidsActuel, getPoidsConnu } from './profil.js';
 import { navigate } from '../js/router.js';
 import { fetchExerciseImage, fetchExerciseImages } from '../js/exercisedb.js';
@@ -498,7 +498,9 @@ function _renderFocus() {
   const sg   = !superset && pending !== -1 && !first.suggestionAppliquee ? _suggestion(first) : null;
   const rec  = !superset && isKg && first.record && !first.record.vide ? first.record : null;
   const prOk = !superset && first.sets.some(x => x.done && x.pr);
-  const charge = !superset && isKg && pending !== -1 && typeCharge(first);
+  const estKg  = e => (e.type_metrique || DEFAULT_METRIC_TYPE) === 'kg_reps';
+  const chargeDe = ei => pending !== -1 && estKg(_state.exercices[ei])
+    ? `<div class="charge" id="focus-charge-${ei}">${_chargeBloc(_state.exercices[ei], _state.exercices[ei].sets[r]?.poids)}</div>` : '';
   const canWarmup = !superset && isKg && pending !== -1
     && !first.sets.some(x => x.done) && !first.sets.some(x => !isWorkingSet(x.type))
     && Number(first.sets.find(x => isWorkingSet(x.type))?.poids) >= 10;
@@ -512,11 +514,11 @@ function _renderFocus() {
           <div class="focus-serie"><span>${serieTxt}</span><div class="focus-dots" aria-hidden="true">${dots}</div></div>
 
           ${chronoOn ? _chronoHTML(ei0, r) : indices.map(ei => `
-            ${superset ? `<p class="focus-sub">${_esc(_state.exercices[ei].nom)}</p>` : ''}
+            ${superset ? `<p class="focus-sub">${_esc(_state.exercices[ei].nom)}</p>${_state.exercices[ei].sets[r] ? chargeDe(ei) : ''}` : ''}
             ${_focusStepperHTML(_state.exercices[ei], ei, r, superset)}`).join('')}`;
 
   _section.innerHTML = `
-    <div class="focus-view" id="focus-root">
+    <div class="focus-view${superset ? ' is-superset' : ''}" id="focus-root">
       <div class="focus-progress" role="progressbar" aria-label="Avancement de la séance"
         aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">
         <div class="focus-progress-fill" style="width:${progress}%"></div>
@@ -548,7 +550,7 @@ function _renderFocus() {
             <button class="btn btn-sm btn-primary" data-action="apply-suggest" data-exo="${ei0}">Appliquer</button>
           </div>` : ''}
 
-        ${superset ? '' : _visuelHTML(first, ei0)}
+        ${superset ? '' : chargeDe(ei0) + _visuelHTML(first, ei0)}
 
         ${pending === -1 ? `
           <div class="focus-done">
@@ -556,7 +558,6 @@ function _renderFocus() {
             <p class="focus-done-text">${allDone ? 'Toutes les séries sont faites' : 'Exercice terminé'}</p>
           </div>
         ` : `
-          ${charge ? `<div class="charge" id="focus-charge">${_chargeBloc(first, curSet?.poids)}</div>` : ''}
           ${reglagesEnBas ? '' : reglages}
           ${canWarmup ? `<button class="focus-link" data-action="add-warmup" data-exo="${ei0}">Ajouter un échauffement (3 séries)</button>` : ''}
         `}
@@ -771,7 +772,7 @@ function _focusStep(ei, si, key, dir) {
 
 // Redessine la charge sans tout re-rendre : le champ garde le focus.
 function _majCharge(ei, poids) {
-  const el = document.getElementById('focus-charge');
+  const el = document.getElementById(`focus-charge-${ei}`);
   if (el) el.innerHTML = _chargeBloc(_state.exercices[ei], poids);
 }
 
@@ -986,49 +987,67 @@ function _editerNote(nom) {
 
 function _chargeBloc(exo, poids) {
   const ei = _state.exercices.indexOf(exo);
-  const quoi = typeCharge(exo) === 'barre' ? 'Régler la barre et les disques' : 'Régler les plaques';
-  return chargeHTML(exo, poids, `<button class="charge-regler" data-action="regler-charge" data-exo="${ei}" aria-label="${quoi}">Régler</button>`);
+  return chargeHTML(exo, poids, `<button class="charge-regler" data-action="regler-charge" data-exo="${ei}" aria-label="Régler le dessin de la charge, ${_esc(exo.nom)}">Régler</button>`);
 }
 
 function _reglerCharge(ei) {
   const exo = _state.exercices[ei];
   if (!exo) return;
-  const barre = typeCharge(exo) === 'barre';
   const salle = getSalle(), machine = getMachine(exo.nom);
+  let type = typeCharge(exo);
   const fr = n => String(n).replace('.', ',');
-  openModal({
-    title: barre ? 'Ma salle' : exo.nom,
-    body: barre ? `
-      <div class="prise-form">
-        <div class="form-group"><label class="form-label" for="salle-barre">Poids de la barre (kg)</label>
-          <input class="form-input" id="salle-barre" type="number" inputmode="decimal" min="1" step="0.5" value="${salle.barre}"></div>
-        <div class="form-group"><p class="form-label">Disques disponibles (kg)</p>
+  const nombre = (id, label, v, min) => `<div class="form-group"><label class="form-label" for="${id}">${label}</label>
+    <input class="form-input" id="${id}" type="number" inputmode="decimal" min="${min}" step="0.5" value="${v}"></div>`;
+  const reglages = () => type === 'pile' ? `
+        ${nombre('machine-min', 'Première plaque (kg)', machine.min, 0.5)}
+        ${nombre('machine-pas', 'Écart entre deux plaques (kg)', machine.pas, 0.5)}`
+    : type === 'barre' || type === 'disques' ? `
+        ${nombre('charge-vide', type === 'barre' ? 'Poids de la barre (kg)' : 'Poids du chariot à vide (kg)',
+          type === typeCharge(exo) ? poidsAVide(exo) : type === 'barre' ? salle.barre : 0, 0)}
+        <div class="form-group"><p class="form-label">Disques de la salle (kg)</p>
           <div class="choix" id="salle-disques">${DISQUES.map(d => `
-            <button type="button" data-disque="${d}" aria-pressed="${salle.disques.includes(d)}">${fr(d)}</button>`).join('')}</div></div>
-      </div>` : `
+            <button type="button" data-disque="${d}" aria-pressed="${salle.disques.includes(d)}">${fr(d)}</button>`).join('')}</div></div>` : '';
+
+  openModal({
+    title: exo.nom,
+    body: `
       <div class="prise-form">
-        <div class="form-group"><label class="form-label" for="machine-min">Première plaque (kg)</label>
-          <input class="form-input" id="machine-min" type="number" inputmode="decimal" min="0.5" step="0.5" value="${machine.min}"></div>
-        <div class="form-group"><label class="form-label" for="machine-pas">Écart entre deux plaques (kg)</label>
-          <input class="form-input" id="machine-pas" type="number" inputmode="decimal" min="0.5" step="0.5" value="${machine.pas}"></div>
-        <p class="focus-hint">Réglage propre à cette machine, gardé sur cet appareil.</p>
+        <div class="form-group"><p class="form-label">Avec quoi tu le fais</p>
+          <div class="choix" id="charge-type">${TYPES_CHARGE.map(([t, l]) => `
+            <button type="button" data-type="${t}" aria-pressed="${t === type}">${l}</button>`).join('')}</div></div>
+        <div class="prise-form" id="charge-reglages">${reglages()}</div>
+        <p class="focus-hint">Réglage de cet exercice, gardé sur cet appareil. Les disques valent pour toute la salle.</p>
       </div>`,
     footer: `<button class="btn btn-primary" id="btn-salle-ok" style="flex:1">Enregistrer</button>`,
   });
-  document.getElementById('salle-disques')?.addEventListener('click', e => {
+  const zone = document.getElementById('charge-reglages');
+  document.getElementById('charge-type').addEventListener('click', e => {
+    const b = e.target.closest('[data-type]');
+    if (!b) return;
+    type = b.dataset.type;
+    document.querySelectorAll('#charge-type button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    zone.innerHTML = reglages();
+  });
+  zone.addEventListener('click', e => {
     const b = e.target.closest('[data-disque]');
     if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
   });
   document.getElementById('btn-salle-ok').addEventListener('click', () => {
     const val = id => parseFloat(document.getElementById(id)?.value);
-    if (barre) {
-      const disques = [...document.querySelectorAll('#salle-disques [aria-pressed="true"]')].map(b => Number(b.dataset.disque));
-      if (!(val('salle-barre') > 0) || !disques.length) { showToast('Indique la barre et au moins un disque', 'warning'); return; }
-      saveSalle({ ...salle, barre: val('salle-barre'), disques });
+    const garde = { ...salle.machines[exo.nom], type };
+    if (type === 'barre' || type === 'disques') {
+      const disques = [...zone.querySelectorAll('[aria-pressed="true"]')].map(b => Number(b.dataset.disque));
+      if (!(val('charge-vide') >= (type === 'barre' ? 0.5 : 0)) || !disques.length) { showToast('Indique le poids à vide et au moins un disque', 'warning'); return; }
+      garde.vide = val('charge-vide');
+      saveSalle({ ...salle, disques });
     } else {
-      if (!(val('machine-min') > 0) || !(val('machine-pas') > 0)) { showToast('Indique deux poids au-dessus de zéro', 'warning'); return; }
-      saveMachine(exo.nom, { min: val('machine-min'), pas: val('machine-pas') });
+      delete garde.vide; // un poids de barre n'a pas de sens pour le nouveau type
+      if (type === 'pile') {
+        if (!(val('machine-min') > 0) || !(val('machine-pas') > 0)) { showToast('Indique deux poids au-dessus de zéro', 'warning'); return; }
+        Object.assign(garde, { min: val('machine-min'), pas: val('machine-pas') });
+      }
     }
+    saveMachine(exo.nom, garde);
     closeModal();
     render();
   });

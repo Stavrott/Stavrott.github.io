@@ -124,9 +124,13 @@
 .charge-pied { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; column-gap: 0; }
 .charge-txt { font-size: var(--font-size-sm); color: var(--text-secondary); }
 .charge-regler { min-height: 40px; padding: 0 var(--space-3); font-size: var(--font-size-sm); font-weight: 700; color: var(--color-primary); text-decoration: underline; text-underline-offset: 3px; }
+/* Superset : dessin réduit à côté de la légende, les réglages des deux exercices restent à l’écran. */
+.is-superset .charge { display: flex; align-items: center; gap: var(--space-2); text-align: left; }
+.is-superset .charge-svg { width: 104px; margin: 0; flex: none; }
 .ch-tige { fill: var(--text-muted); }
 .ch-plein { fill: var(--text-primary); }
 .ch-vide { fill: var(--surface-3); }
+.ch-creux { fill: var(--background); }
 .ch-goupille { fill: var(--color-primary); }
 .ch-num, .ch-num-vide { text-anchor: middle; font-weight: 800; fill: var(--background); }
 .ch-num-vide { fill: var(--text-secondary); }
@@ -275,6 +279,7 @@
   .focus-photos img, .focus-visuel .silhouettes { height: 96px; }
   .focus-title { font-size: 1.6rem; }
   .charge-svg { max-width: 190px; }
+  .is-superset .charge-svg { max-width: 104px; }
   .timer-corps .silhouettes { height: 24dvh; }
   .timer-ring-wrap { width: 168px; height: 168px; }
 }
