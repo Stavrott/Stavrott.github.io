@@ -1,6 +1,6 @@
 # Forme : charte « Le corps » et reprise
 
-Mis à jour le 28/12/2026. Mis en ligne ce jour-là : `master`, cache `forme-v55`, colonne
+Mis à jour le 29/12/2026 (dernière mise en ligne : cache `forme-v56`, voir plus bas). Mis en ligne le 28/12 : `master`, cache `forme-v55`, colonne
 `nutrition.heure` ajoutée dans la base.
 
 ## 1. L'idée
@@ -105,14 +105,14 @@ calories mangées − évolution du poids × 7 700, sur 28 jours. Il faut 4 pes�
 10 jours de repas complets ; avant, c'est la formule du profil. Peu de pesées : on reste près de la formule.
 Repas manifestement oubliés : pas de calcul. L'objectif est proposé, jamais changé tout seul.
 
-**Sur la branche, pas encore en ligne** (cache `forme-v56`) :
+**Mis en ligne le 29/12/2026** (cache `forme-v56`, table `eau` créée ; pour revenir en arrière : `8f180a5`) :
 - Charge dessinée pour tous les exercices en kg, au-dessus des photos ; « Régler » choisit le type.
 - Scan (`js/scan.js`) : code-barres lu sur l'appareil, produit chez Open Food Facts, sinon étiquette recopiée
   et retenue sur l'appareil. Rien n'est deviné.
-- Eau (`js/eau.js`) : marche sans la table (garde sur l'appareil), à créer par `20261229_eau.sql`.
-- Photos d'étiquette et d'assiette : cachées par `PHOTOS_ACTIVES`. Il faut `20261229_photos_lues.sql`, la fonction
+- Eau (`js/eau.js`) : un total par jour, gardé sur l'appareil puis envoyé dans la table `eau`.
+- Pas encore activé : photos d'étiquette et d'assiette, cachées par `PHOTOS_ACTIVES`. Il faut `20261229_photos_lues.sql`, la fonction
   `lire-photo` et le secret `ANTHROPIC_API_KEY` (payant ; 30 photos par jour et par personne, 100 en tout).
-- Samsung Health : caché par `SANTE_ACTIVE`, voir `docs/SAMSUNG-HEALTH.md`.
+- Pas encore activé : Samsung Health, caché par `SANTE_ACTIVE`, voir `docs/SAMSUNG-HEALTH.md`.
 
 **Ensuite** : badges, valeurs réelles de la salle.
 
