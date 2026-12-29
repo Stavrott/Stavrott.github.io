@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),http=require('http'),fs=require('fs'),path=require('path');
 const PART=process.argv[2],PORT=+(process.env.P||8141);const ROOT=path.join(__dirname,'..'),X='<img src=x onerror=window.__xss=1>',U='00000000-0000-4000-8000-000000000001';
-const T={profils:[{id:1,user_id:U,prenom:X,frequence:3,poids_kg:80}],seances:[],series:[],programmes:[],nutrition:[],objectifs_nutrition:[],exercices_custom:[{id:'c1',user_id:U,nom:X,groupe:X,materiel:X,muscles:[X],type_metrique:'kg_reps',description:X}],historique_poids:[],routines:[],programmes_assignes:[],push_subscriptions:[]};
+const T={profils:[{id:1,user_id:U,prenom:X,frequence:3,poids_kg:80}],seances:[],series:[],programmes:[],nutrition:[],objectifs_nutrition:[],exercices_custom:[{id:'c1',user_id:U,nom:X,groupe:X,materiel:X,muscles:[X],type_metrique:'kg_reps',description:X}],historique_poids:[],eau:[],routines:[],programmes_assignes:[],push_subscriptions:[]};
 const P={id:'p1',user_id:U,nom:X,description:X,structure:[{nom:X,exercices:[{nom:'Squat',type_metrique:'kg_reps',repos_inter:90,uid:'"><img src=x onerror=window.__xss=1>',series:[{uid:'a',poids:20,reps:10,repos:X,type:'echauffement'},{uid:'b',poids:X,reps:5,repos:90}]}]}]};
 T.programmes.push(P);
 let slow=0,down=false,lose=false,reject=false,log=[],pw=null,push=[];
@@ -25,7 +25,7 @@ async function route(rt){const rq=rt.request(),u=new URL(rq.url());
  if(M!='GET')log.push(M+' '+t);
  if(M=='GET'||M=='HEAD'){let r=rows.filter(m);if(one)return r.length?ok(r[0]):ok({code:'PGRST116',message:'0'},406);return rt.fulfill({status:200,headers:{...h,'content-range':'0-0/'+r.length,'access-control-expose-headers':'content-range'},contentType:'application/json',body:JSON.stringify(r)})}
  if(reject&&t=='series'&&M=='POST')return ok({code:'23514',message:'refus test'},400);
- if(M=='POST'){let b=rq.postDataJSON();b=Array.isArray(b)?b:[b];const out=b.map(x=>{const ex=rows.find(y=>(x.id&&y.id==x.id)||(['profils','objectifs_nutrition'].includes(t)&&y.user_id==x.user_id));if(ex){if((rq.headers().prefer||'').includes('merge'))return Object.assign(ex,x);return ex}const n={id:x.id||'r'+Math.random(),created_at:new Date().toISOString(),type_serie:'normale',duree_minutes:null,...x};rows.push(n);return n});
+ if(M=='POST'){let b=rq.postDataJSON();b=Array.isArray(b)?b:[b];const out=b.map(x=>{const ex=rows.find(y=>(x.id&&y.id==x.id)||(['profils','objectifs_nutrition'].includes(t)&&y.user_id==x.user_id)||(t=='eau'&&y.user_id==x.user_id&&y.date==x.date));if(ex){if((rq.headers().prefer||'').includes('merge'))return Object.assign(ex,x);return ex}const n={id:x.id||'r'+Math.random(),created_at:new Date().toISOString(),type_serie:'normale',duree_minutes:null,...x};rows.push(n);return n});
   if(lose)return rt.abort();return ok(one?out[0]:out,201)}
  if(M=='PATCH'){const r=rows.filter(m);r.forEach(x=>Object.assign(x,rq.postDataJSON()));return ok(one?r[0]:r)}
  if(M=='DELETE'){T[t]=rows.filter(x=>!m(x));return ok([])}}
@@ -73,6 +73,15 @@ let ko=0;const ck=(n,c,d='')=>{if(!c)ko++;console.log((c?'OK ':'KO ')+n,c?'':d)}
  await p.locator('[data-retirer]').click();ck('corriger : retour exact',await val()==av,await val());
  panne=true;await cherche('zzzz');ck('rien trouvé',/Rien dans les aliments/.test(await p.innerText('#alim-resultats')));await p.click('[data-marques]');await p.waitForTimeout(300);ck('panne annoncée',/ne répond pas/.test(await p.innerText('#alim-resultats'))&&await p.isVisible('[data-marques]'));p.errs=p.errs.filter(e=>!/ERR_FAILED/.test(e));
  await p.click('#modal-close');await p.waitForTimeout(200);
+ if(await p.isVisible('#modal-close')){await p.click('#modal-close');await p.waitForTimeout(200)}
+ // Eau : table absente au début, puis créée.
+ let sansTable=true;await p.route('**/rest/v1/eau**',r=>sansTable&&r.request().method()!='OPTIONS'?r.fulfill({status:404,headers:{'access-control-allow-origin':'*'},contentType:'application/json',body:JSON.stringify({code:'PGRST205',message:'absente'})}):r.fallback());
+ const eau=()=>p.innerText('.eau-tete');for(let i=0;i<9&&!/Aujourd/.test(await p.innerText('.jour-nav'));i++){await p.click('[data-jour="1"]');await p.waitForTimeout(400)}
+ ck('eau : rien au départ',/Pas encore/.test(await eau())&&/0 L sur 2 L/.test(await eau())&&await p.isDisabled('[data-eau="-250"]'),await eau());
+ await p.click('[data-eau="500"]');await p.click('[data-eau="250"]');await p.waitForTimeout(300);ck('eau gardée sans table',/Encore 1,25 L/.test(await eau())&&!T.eau.length,await eau());
+ await p.click('[data-jour="-1"]');await p.waitForTimeout(500);ck('eau : par jour',/Pas encore/.test(await eau()));sansTable=false;await p.click('[data-jour="1"]');await p.waitForTimeout(600);ck('eau envoyée ensuite',/Encore 1,25 L/.test(await eau())&&T.eau.length==1&&T.eau[0].ml==750&&T.eau[0].date==J,JSON.stringify(T.eau));
+ for(let i=0;i<3;i++)await p.click('[data-eau="500"]');await p.click('[data-eau="-250"]');await p.waitForTimeout(600);ck('appuis rapides',/Assez bu/.test(await eau())&&T.eau.length==1&&T.eau[0].ml==2000,JSON.stringify(T.eau));
+ await p.click('[data-eau-but]');await p.fill('#eau-but','2.5');await p.click('#eau-ok');await p.waitForTimeout(200);ck('objectif d’eau',/2 L sur 2,5 L/.test(await eau()),await eau());p.errs=p.errs.filter(e=>!/404/.test(e));if(process.env.CAP)await p.screenshot({path:process.env.CAP+'-eau.png',fullPage:true});
  // Scan : code lu, fiche complète, incomplète, inconnue ; étiquette recopiée et retenue ; photos.
  panne=false;let photo=null;const doc={'3033490004743':{product_name:{main:'Skyr',fr:'Skyr'},brands:['xx:danone'],serving_quantity:140,nutriments:{'energy-kcal_100g':57,proteins_100g:10,carbohydrates_100g:3.9,fat_100g:.2}},'3017620422003':{product_name:{main:'Pâte X'},brands:null,nutriments:{'energy-kcal_100g':539}}};
  await p.route('**/search.openfoodfacts.org/document/**',r=>{const d=doc[r.request().url().split('/').pop()];return r.fulfill({status:d?200:404,headers:{'access-control-allow-origin':'*'},contentType:'application/json',body:JSON.stringify(d||{detail:'code not found'})})});

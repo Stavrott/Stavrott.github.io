@@ -65,6 +65,7 @@ const _EXPORT_TABLES = [
   { table: 'exercices_custom' },
   { table: 'historique_poids',    onConflict: 'user_id,date' },
   { table: 'objectifs_nutrition', onConflict: 'user_id' },
+  { table: 'eau',                 onConflict: 'user_id,date' },
 ];
 
 // Toutes les lignes de l'utilisateur : Supabase plafonne chaque réponse à

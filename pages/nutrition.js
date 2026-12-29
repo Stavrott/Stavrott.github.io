@@ -9,6 +9,7 @@ import { localKey, addDays } from '../js/pulse-ui.js';
 import { depenseReelle, FENETRE_JOURS } from '../js/adaptatif.js';
 import { fmtNum } from '../js/perf.js';
 import { chargerCiqual, chercherDans, chercherProduits, totalAliments, nomDuRepas } from '../js/aliments.js';
+import { lireEau, noterEau, objectifEau, saveObjectifEau, MAX_ML } from '../js/eau.js';
 import { boutonsScanHTML, brancherScan } from '../js/scan.js';
 
 export async function loadNutrition(section) {
@@ -80,11 +81,12 @@ async function renderJournal(section, date) {
 
   try {
     const { getProfilPhysique } = await import('./profil.js');
-    const [{ data: repas, error }, { data: objectifs }, { data: seancesJour }, physique] = await Promise.all([
+    const [{ data: repas, error }, { data: objectifs }, { data: seancesJour }, physique, eau] = await Promise.all([
       supabase.from('nutrition').select('*').eq('user_id', currentUser.id).eq('date', date).order('created_at'),
       supabase.from('objectifs_nutrition').select('*').eq('user_id', currentUser.id).maybeSingle(),
       supabase.from('seances').select('calories_estimees').eq('user_id', currentUser.id).eq('date', date),
       getProfilPhysique().catch(() => null),
+      lireEau(date),
     ]);
     if (error) throw error;
     if (demande !== _demande || !section.querySelector('.tab.active[data-tab="journal"]')) return;
@@ -139,6 +141,8 @@ async function renderJournal(section, date) {
           <p><s style="background:var(--macro-${k});width:${Math.min(100, (tot(c) / (Number(obj[c]) || 1)) * 100)}%"></s></p></div>`).join('')}
       </div>
 
+      <section class="eau" aria-label="Eau"></section>
+
       <p class="manger-bilan">${depense
         ? `Dépense estimée : <strong>${kcal(depense)} kcal</strong>${seances ? `, dont ${kcal(seances)} à la séance` : ''}. ${!prises.length ? '' : estAuj
           ? `Pour l’instant, tu as mangé ${kcal(Math.abs(ecart))} kcal ${ecart > 0 ? 'de plus' : 'de moins'}.`
@@ -154,11 +158,57 @@ async function renderJournal(section, date) {
     content.querySelectorAll('[data-prise]').forEach(b => b.addEventListener('click', () =>
       ouvrirPrise(section, date, prises.find(r => String(r.id) === b.dataset.prise))));
     content.querySelector('[data-profil]')?.addEventListener('click', e => { e.preventDefault(); navigate('profil'); });
+    _brancherEau(content.querySelector('.eau'), date, eau, physique?.sexe);
     if (estAuj) _signalerObjectif(section, content.querySelector('.manger-conseil'), objectifs, physique);
   } catch {
     if (demande !== _demande) return;
     content.innerHTML = `<p style="color:var(--text-muted);text-align:center;padding:var(--space-6)">Erreur de chargement</p>`;
   }
+}
+
+// ── Eau ────────────────────────────────────────────────────────────────
+
+const _litres = ml => `${(ml / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} L`;
+
+function _brancherEau(zone, date, ml, sexe) {
+  const dessiner = () => {
+    const but = objectifEau(sexe), reste = but - ml;
+    zone.innerHTML = `
+      <div class="eau-tete"><h3>${!ml ? 'Pas encore d’eau notée' : reste > 0 ? `Encore ${_litres(reste)} d’eau` : 'Assez bu pour la journée'}</h3>
+        <button type="button" class="lien" data-eau-but aria-label="Modifier l’objectif d’eau, ${_litres(but)}">${_litres(ml)} sur ${_litres(but)}</button></div>
+      <p class="eau-jauge"><s style="width:${Math.min(100, ml / but * 100)}%"></s></p>
+      <div class="choix">
+        <button type="button" data-eau="250">Verre, 25 cl</button>
+        <button type="button" data-eau="500">Gourde, 50 cl</button>
+        <button type="button" data-eau="-250" aria-label="Retirer 25 cl" ${ml ? '' : 'disabled'}>− 25 cl</button>
+      </div>`;
+  };
+  zone.addEventListener('click', e => {
+    const b = e.target.closest('[data-eau]');
+    if (b) {
+      ml = noterEau(date, ml + Number(b.dataset.eau));
+      dessiner();
+      const suite = zone.querySelector(`[data-eau="${b.dataset.eau}"]`);
+      (suite.disabled ? zone.querySelector('[data-eau]') : suite).focus();
+    }
+    if (e.target.closest('[data-eau-but]')) {
+      openModal({
+        title: 'Objectif d’eau',
+        body: `<div class="form-group"><label class="form-label" for="eau-but">Par jour, en litres</label>
+          <input class="form-input" id="eau-but" type="number" inputmode="decimal" min="0.5" max="${MAX_ML / 1000}" step="0.1" value="${objectifEau(sexe) / 1000}">
+          <p class="focus-hint">Repère : 2 L de boissons pour un homme, 1,6 L pour une femme, plus quand tu transpires. Gardé sur cet appareil.</p></div>`,
+        footer: '<button class="btn btn-primary" id="eau-ok" style="flex:1">Enregistrer</button>',
+      });
+      document.getElementById('eau-ok').addEventListener('click', () => {
+        const v = Math.round(parseFloat(document.getElementById('eau-but').value) * 1000);
+        if (!(v >= 500 && v <= MAX_ML)) { showToast('Indique entre 0,5 et 10 litres', 'warning'); return; }
+        saveObjectifEau(v);
+        closeModal();
+        dessiner();
+      });
+    }
+  });
+  dessiner();
 }
 
 // ── Ajouter ou corriger une prise ──────────────────────────────────────
