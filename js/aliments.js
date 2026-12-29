@@ -4,7 +4,7 @@
 //   seulement sur un appui, jamais à la frappe (ils bloquent au-delà de 10 par minute).
 // Un aliment : { nom, marque?, cal, p, g, l }, pour 100 g.
 
-const OFF = 'https://search.openfoodfacts.org/search';
+const OFF = 'https://search.openfoodfacts.org';
 
 export const normalise = s => String(s).toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -66,12 +66,28 @@ export function lireProduit(h) {
   return { nom, marque: normalise(nom).includes(normalise(marque)) ? '' : marque, cal, p, g, l };
 }
 
+const _lireOff = url => fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(10000) });
+
+// Produit d'un code-barres : { aliment, nom, portion }. `aliment` est null si la
+// fiche n'existe pas ou n'a pas toutes ses valeurs ; `portion` en grammes, si connue.
+export async function produitParCode(code) {
+  const r = await _lireOff(`${OFF}/document/${encodeURIComponent(code)}`);
+  if (r.status === 404) return { aliment: null, nom: '', portion: null };
+  if (!r.ok) throw new Error(`Open Food Facts ${r.status}`);
+  const d = await r.json();
+  // Ici le nom est rangé par langue, alors que la recherche rend un texte.
+  const n = d.product_name;
+  const nom = (typeof n === 'string' ? n : n?.fr || n?.main || n?.en) || '';
+  const portion = _positif(d.serving_quantity);
+  return { aliment: lireProduit({ ...d, product_name_fr: null, product_name: nom }), nom, portion: portion > 0 && portion <= 1000 ? portion : null };
+}
+
 export async function chercherProduits(texte, max = 12) {
   // Seulement des lettres et des chiffres : le reste est de la syntaxe pour leur moteur.
   const q = texte.toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim();
   if (!q) return [];
-  const url = `${OFF}?${new URLSearchParams({ q: `${q} countries:"en:france"`, langs: 'fr,en', page_size: 30, fields: 'product_name,product_name_fr,brands,nutriments' })}`;
-  const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(10000) });
+  const url = `${OFF}/search?${new URLSearchParams({ q: `${q} countries:"en:france"`, langs: 'fr,en', page_size: 30, fields: 'product_name,product_name_fr,brands,nutriments' })}`;
+  const r = await _lireOff(url);
   if (!r.ok) throw new Error(`Open Food Facts ${r.status}`);
   const vus = new Set();
   return ((await r.json()).hits ?? []).map(lireProduit).filter(a => {

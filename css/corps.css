@@ -258,6 +258,15 @@
 .choix button[aria-pressed="true"] { background: var(--color-primary); color: var(--color-primary-ink); }
 .prise-form { display: grid; gap: var(--space-4); }
 .prise-form > * { min-width: 0; }
+.prise-form .choix + #scan-zone:not(:empty) { margin-top: var(--space-3); }
+#alim-resultats + .choix { margin-top: var(--space-3); }
+#scan-zone { display: grid; gap: var(--space-3); }
+.scan-video { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-md); background: var(--surface-2); }
+.scan-code { display: flex; gap: var(--space-2); }
+.scan-code input { flex: 1; min-width: 0; }
+.scan-etiquette { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: var(--space-4) 0; }
+.hors-ecran { position: absolute; width: 1px; height: 1px; opacity: 0; }
+label:has(+ .hors-ecran:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .alim-ligne { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; min-height: 44px; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); text-align: left; color: var(--text-primary); line-height: 1.25; }
 .alim-ligne span, .alim-choisi span { min-width: 0; overflow-wrap: anywhere; }
 .alim-ligne b { flex: none; font-size: var(--font-size-sm); font-weight: 800; }

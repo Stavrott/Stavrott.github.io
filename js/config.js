@@ -8,6 +8,10 @@ export const SUPABASE_ANON_KEY = 'sb_publishable_bBM2IhLy67iX7-e-n6SaFg__WDrReHj
 // côté serveur (secret de l'Edge Function send-due-notifications), jamais ici.
 export const VAPID_PUBLIC_KEY = 'BLn9PuAMOa3gZIPAZxuAI400KGEJ_pdVuAhD29rMI6kTgSky5JTutD1DFoQdoR2kEa2XpYpbOfs_jtG_q8kc86A';
 
+// Lecture des photos (étiquette, assiette). À passer à true une fois la fonction
+// lire-photo déployée et sa clé enregistrée ; sinon les boutons restent cachés.
+export const PHOTOS_ACTIVES = false;
+
 // Nom du cache Service Worker (incrémentez lors de mises à jour)
 export const SW_CACHE_VERSION = 'v1';
 

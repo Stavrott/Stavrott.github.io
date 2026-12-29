@@ -9,6 +9,7 @@ import { localKey, addDays } from '../js/pulse-ui.js';
 import { depenseReelle, FENETRE_JOURS } from '../js/adaptatif.js';
 import { fmtNum } from '../js/perf.js';
 import { chargerCiqual, chercherDans, chercherProduits, totalAliments, nomDuRepas } from '../js/aliments.js';
+import { boutonsScanHTML, brancherScan } from '../js/scan.js';
 
 export async function loadNutrition(section) {
   section.innerHTML = `
@@ -207,6 +208,7 @@ function ouvrirPrise(section, date, prise = null) {
         <div class="form-group"><label class="form-label" for="alim-q">Chercher un aliment</label>
           <input class="form-input" id="alim-q" type="search" maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="Poulet, riz, skyr…">
           <div id="alim-resultats" aria-live="polite"></div>
+          ${boutonsScanHTML()}
           <div id="alim-choisis"></div></div>
         ${prise ? '' : '<div class="form-group" id="prise-recentes" hidden><p class="form-label">Remettre la même chose</p><div class="choix"></div></div>'}
         <div class="form-group"><label class="form-label" for="prise-nom">Quoi</label>
@@ -236,6 +238,7 @@ function ouvrirPrise(section, date, prise = null) {
   });
 
   const recherche = _brancherRecherche(el);
+  const scan = brancherScan(document.querySelector('#modal-body .prise-form'), recherche.ajouter);
 
   if (!prise) _recentes().then(liste => {
     const bloc = el('prise-recentes');
@@ -263,6 +266,7 @@ function ouvrirPrise(section, date, prise = null) {
     btn.disabled = true; // pas de doublon sur un double appui
     try {
       await _enregistrerPrise(prise?.id, { ...(prise ? {} : { date }), nom, calories, proteines, glucides, lipides, heure: el('prise-heure').value || null });
+      scan.arreter();
       closeModal();
       showToast(prise ? 'Corrigé' : 'Ajouté', 'success');
       await renderJournal(section, date);
@@ -345,6 +349,13 @@ function _brancherRecherche(el) {
       if (moi === demande) montrer([], texte, { message: 'La liste des aliments n’a pas pu être chargée.' });
     }
   };
+  const ajouter = (aliment, grammes = 100) => {
+    demande++;
+    choisis.push({ aliment, grammes });
+    champ.value = ''; zone.innerHTML = '';
+    dessiner(); reporter();
+  };
+
   champ.addEventListener('input', chercher);
   champ.addEventListener('keydown', e => { if (e.key === 'Enter') champ.blur(); });
 
@@ -363,10 +374,7 @@ function _brancherRecherche(el) {
     }
     const aliment = proposes[e.target.closest('[data-i]')?.dataset.i];
     if (!aliment) return;
-    demande++;
-    choisis.push({ aliment, grammes: 100 });
-    champ.value = ''; zone.innerHTML = '';
-    dessiner(); reporter();
+    ajouter(aliment);
     const quantite = liste.querySelector('.alim-choisi:last-of-type input');
     quantite.focus(); quantite.select();
   });
@@ -383,7 +391,7 @@ function _brancherRecherche(el) {
     dessiner(); reporter();
   });
 
-  return { vider() { choisis = []; compte = totalAliments([]); nomAuto = ''; dessiner(); } };
+  return { ajouter, vider() { choisis = []; compte = totalAliments([]); nomAuto = ''; dessiner(); } };
 }
 
 const _nombre = x => x == null ? '' : String(Number(x));
