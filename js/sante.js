@@ -1,6 +1,6 @@
 // ── Samsung Health ─────────────────────────────────────────────────────
 // Un site web n'a pas accès à Samsung Health. Le chemin : Samsung Health →
-// Health Connect → l'appli gratuite HC Webhook → la fonction recevoir-sante.
+// Health Connect → l'appli HC Webhook (APK gratuit sur GitHub) → la fonction recevoir-sante.
 // Affiché dans le profil si SANTE_ACTIVE (js/config.js). Voir docs/SAMSUNG-HEALTH.md.
 
 import { supabase } from './supabase.js';
@@ -39,7 +39,7 @@ function _montrerCle(cle) {
     body: `<div class="prise-form">
       <ol class="sante-etapes">
         <li>Dans Samsung Health : Paramètres, Health Connect, et autorise l’écriture des pas, du sommeil et du poids.</li>
-        <li>Installe <a href="https://play.google.com/store/apps/details?id=com.hcwebhook.app" target="_blank" rel="noopener">HC Webhook</a>, autorise les pas, le sommeil et le poids. Pour les pas, choisis un total par jour.</li>
+        <li>Installe <a href="https://github.com/mcnaveen/health-connect-webhook/releases/latest" target="_blank" rel="noopener">HC Webhook</a> (le fichier .apk, gratuit), autorise les pas, le sommeil et le poids. Pour les pas, choisis un total par jour.</li>
         <li>Dans HC Webhook, ajoute un webhook avec cette adresse et cet en-tête, puis lance une synchronisation.</li>
       </ol>
       ${ligne('sante-adresse', 'Adresse', _ADRESSE)}

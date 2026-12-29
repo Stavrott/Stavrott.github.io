@@ -2,7 +2,7 @@
 
 Un site web ne peut pas lire Samsung Health. Les données passent par Android :
 
-Samsung Health → Health Connect → HC Webhook (gratuit, code ouvert) → fonction `recevoir-sante` → base.
+Samsung Health → Health Connect → HC Webhook (code ouvert ; payant sur le Play Store, gratuit en APK sur GitHub) → fonction `recevoir-sante` → base.
 
 Repris : pas, sommeil, poids. Une pesée déjà notée dans Forme le même jour n'est pas remplacée.
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'forme-v57';
+const CACHE_NAME = 'forme-v58';
 // Polices Google : cache à part, non versionné (elles ne changent pas),
 // pour ne pas les retélécharger à chaque mise à jour de l'appli.
 const FONT_CACHE = 'forme-fonts';
