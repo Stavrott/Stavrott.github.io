@@ -31,6 +31,18 @@ export function resumeSante(mesures, aujourdhui = localKey(new Date())) {
   return [pas ? `${pas.toLocaleString('fr-FR')} pas aujourd’hui` : '', nuit ? `nuit de ${_duree(nuit)}` : ''].filter(Boolean).join(', ');
 }
 
+// Pas d'une journée (AAAA-MM-JJ), 0 si rien n'est reçu ou lisible.
+export async function lirePas(date) {
+  if (!SANTE_ACTIVE) return 0;
+  const debut = new Date(`${date}T00:00:00`), fin = new Date(debut);
+  fin.setDate(fin.getDate() + 1);
+  try {
+    const { data } = await supabase.from('sante_mesures').select('valeur').eq('user_id', currentUser.id).eq('type', 'pas')
+      .gte('quand', debut.toISOString()).lt('quand', fin.toISOString());
+    return (data ?? []).reduce((t, m) => t + m.valeur, 0);
+  } catch { return 0; }
+}
+
 function _montrerCle(cle) {
   const ligne = (id, label, v) => `<div class="form-group"><label class="form-label" for="${id}">${label}</label>
     <div class="scan-code"><input class="form-input" id="${id}" readonly value="${v}"><button type="button" class="btn btn-secondary" data-copier="${id}">Copier</button></div></div>`;

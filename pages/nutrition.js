@@ -2,13 +2,14 @@
 import { currentUser }  from '../js/auth.js';
 import { supabase }     from '../js/supabase.js';
 import { showToast, todayStr, openModal, closeModal, confirmDialog, escapeHtml } from '../js/utils.js';
-import { calcIMC, imcCategorie, calcMetabolismeBase, calcDepenseTotale, calcCaloriesRecommandees, calcMacrosRecommandees } from '../js/calories.js';
+import { calcIMC, imcCategorie, calcMetabolismeBase, calcDepenseJour, calcDepenseTotale, calcCaloriesRecommandees, calcMacrosRecommandees } from '../js/calories.js';
 import { navigate } from '../js/router.js';
 import { corpsRempliHTML } from '../js/body-map.js';
 import { localKey, addDays } from '../js/pulse-ui.js';
 import { depenseReelle, FENETRE_JOURS } from '../js/adaptatif.js';
 import { fmtNum } from '../js/perf.js';
 import { chargerCiqual, chercherDans, chercherProduits, totalAliments, nomDuRepas } from '../js/aliments.js';
+import { lirePas } from '../js/sante.js';
 import { lireEau, noterEau, objectifEau, saveObjectifEau, MAX_ML } from '../js/eau.js';
 import { boutonsScanHTML, brancherScan } from '../js/scan.js';
 
@@ -81,12 +82,13 @@ async function renderJournal(section, date) {
 
   try {
     const { getProfilPhysique } = await import('./profil.js');
-    const [{ data: repas, error }, { data: objectifs }, { data: seancesJour }, physique, eau] = await Promise.all([
+    const [{ data: repas, error }, { data: objectifs }, { data: seancesJour }, physique, eau, pas] = await Promise.all([
       supabase.from('nutrition').select('*').eq('user_id', currentUser.id).eq('date', date).order('created_at'),
       supabase.from('objectifs_nutrition').select('*').eq('user_id', currentUser.id).maybeSingle(),
       supabase.from('seances').select('calories_estimees').eq('user_id', currentUser.id).eq('date', date),
       getProfilPhysique().catch(() => null),
       lireEau(date),
+      lirePas(date),
     ]);
     if (error) throw error;
     if (demande !== _demande || !section.querySelector('.tab.active[data-tab="journal"]')) return;
@@ -100,11 +102,12 @@ async function renderJournal(section, date) {
     const echelle = Math.max(but, calories);
     const estAuj = date === todayStr();
 
-    // Dépense : le corps au repos et les gestes du quotidien (× 1,2), plus
-    // les séances du jour. Sans profil complet, pas de bilan approximatif.
+    // Sans profil complet, pas de bilan approximatif.
     const bmr = calcMetabolismeBase(physique?.poids_kg, physique?.taille_cm, physique?.age, physique?.sexe);
     const seances = (seancesJour ?? []).reduce((t, x) => t + (x.calories_estimees || 0), 0);
-    const depense = bmr ? Math.round(bmr * 1.2) + seances : null;
+    const jour = { bmr, pas, seances, poidsKg: physique?.poids_kg, tailleCm: physique?.taille_cm };
+    const depense = calcDepenseJour(jour)?.total ?? null;
+    const brule = calcDepenseJour({ ...jour, part: estAuj ? (Date.now() - new Date().setHours(0, 0, 0, 0)) / 864e5 : 1 });
     const ecart = depense ? calories - depense : 0;
 
     const kcal = n => n.toLocaleString('fr-FR');
@@ -141,13 +144,19 @@ async function renderJournal(section, date) {
           <p><s style="background:var(--macro-${k});width:${Math.min(100, (tot(c) / (Number(obj[c]) || 1)) * 100)}%"></s></p></div>`).join('')}
       </div>
 
-      <section class="eau" aria-label="Eau"></section>
-
-      <p class="manger-bilan">${depense
-        ? `Dépense estimée : <strong>${kcal(depense)} kcal</strong>${seances ? `, dont ${kcal(seances)} à la séance` : ''}. ${!prises.length ? '' : estAuj
+      <section class="brule" aria-label="Calories brûlées">
+        ${brule ? `<h3>${estAuj ? 'Déjà brûlé' : 'Brûlé'} : environ ${kcal(brule.total)} kcal</h3>
+        <ul><li><span>Ton corps au quotidien</span><b>${kcal(brule.base)} kcal</b></li>
+          ${pas ? `<li><span>Marche, ${kcal(pas)} pas</span><b>${kcal(brule.marche)} kcal</b></li>` : ''}
+          ${seances ? `<li><span>Séance</span><b>${kcal(seances)} kcal</b></li>` : ''}</ul>` : ''}
+        <p class="manger-bilan">${depense
+        ? `${estAuj ? `Sur la journée entière : environ <strong>${kcal(depense)} kcal</strong>. ` : ''}${!prises.length ? '' : estAuj
           ? `Pour l’instant, tu as mangé ${kcal(Math.abs(ecart))} kcal ${ecart > 0 ? 'de plus' : 'de moins'}.`
           : `Tu as mangé ${kcal(Math.abs(ecart))} kcal ${ecart > 0 ? 'de plus' : 'de moins'}.`}`
         : 'Complète ton <a href="#" data-profil>profil</a> (poids, taille, âge, sexe) pour voir ce que tu dépenses.'}</p>
+      </section>
+
+      <section class="eau" aria-label="Eau"></section>
       <p class="manger-conseil" hidden></p>`;
 
     content.querySelectorAll('[data-jour]').forEach(b => b.addEventListener('click', () => {

@@ -80,6 +80,24 @@ export function calcMetabolismeBase(poidsKg, tailleCm, age, sexe) {
   return Math.round(base - 78); // moyenne homme/femme si sexe non précisé
 }
 
+// Énergie de la marche en plus du repos : environ 0,5 kcal par kg et par km,
+// avec un pas de 41 % de la taille.
+export function calcMarche(pas, poidsKg, tailleCm) {
+  if (!pas || !poidsKg || !tailleCm) return 0;
+  return Math.round(pas * tailleCm * 0.414 / 100000 * poidsKg * 0.5);
+}
+
+// Dépense d'une journée : { base, marche, seances, total }. `part` est la part
+// de la journée écoulée (1 pour un jour passé) : elle ne réduit que la base, les
+// pas et les séances étant déjà faits. Sans pas connus, les gestes du quotidien
+// sont comptés d'office (× 1,2) ; avec, il ne reste que la digestion (× 1,1).
+export function calcDepenseJour({ bmr, pas = 0, seances = 0, poidsKg, tailleCm, part = 1 }) {
+  if (!bmr) return null;
+  const base = Math.round(bmr * (pas ? 1.1 : 1.2) * part);
+  const marche = calcMarche(pas, poidsKg, tailleCm);
+  return { base, marche, seances, total: base + marche + seances };
+}
+
 const FACTEUR_ACTIVITE_PAR_FREQUENCE = { 2: 1.375, 3: 1.55, 4: 1.55, 5: 1.725, 6: 1.725, 7: 1.725 };
 
 export function calcDepenseTotale(metabolismeBase, frequenceEntrainement) {

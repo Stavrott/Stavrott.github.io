@@ -252,6 +252,11 @@
 #profil-sante:empty { display: none; }
 #profil-sante .choix { margin-top: var(--space-3); }
 .sante-etapes { display: grid; gap: var(--space-2); padding-left: 20px; list-style: decimal; line-height: 1.45; }
+.brule { border-top: 1px solid var(--border); padding: var(--space-4) 0; }
+.brule h3 { font-size: var(--font-size-md); font-weight: 800; }
+.brule ul { list-style: none; margin: var(--space-2) 0; padding: 0; }
+.brule li { display: flex; justify-content: space-between; gap: var(--space-3); padding: 6px 0; }
+.brule .manger-bilan { border-top: 0; padding: 0; }
 .eau { border-top: 1px solid var(--border); padding: var(--space-4) 0; display: grid; gap: var(--space-3); }
 .eau-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .eau-tete h3 { font-size: var(--font-size-md); font-weight: 800; }

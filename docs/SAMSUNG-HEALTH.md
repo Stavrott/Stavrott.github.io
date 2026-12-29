@@ -4,7 +4,7 @@ Un site web ne peut pas lire Samsung Health. Les données passent par Android :
 
 Samsung Health → Health Connect → HC Webhook (code ouvert ; payant sur le Play Store, gratuit en APK sur GitHub) → fonction `recevoir-sante` → base.
 
-Repris : pas, sommeil, poids. Une pesée déjà notée dans Forme le même jour n'est pas remplacée.
+Repris : pas (comptés dans « Déjà brûlé », page Manger), sommeil, poids. Une pesée déjà notée dans Forme le même jour n'est pas remplacée.
 
 ## Mise en service (faite le 29/12/2026 ; à refaire seulement sur une autre base)
 
@@ -19,9 +19,9 @@ Profil → Samsung Health → Connecter : les étapes, l'adresse et la clé sont
 
 - Pour les pas, choisir un total par jour, sinon téléphone et montre peuvent être comptés deux fois.
 - Exclure HC Webhook de l'optimisation de batterie, sinon Android arrête les envois.
-- HC Webhook ne remonte que 48 heures en arrière : l'historique ancien n'est pas repris.
+- Le premier envoi a repris 30 jours de pas (constaté le 29/12/2026).
 
 ## Limites connues
 
 - Une mesure supprimée dans Samsung Health reste dans Forme.
-- Pas encore essayé avec un vrai téléphone : le format vient de la documentation de HC Webhook.
+- Pas reçus d'un vrai téléphone le 29/12/2026 ; sommeil et poids pas encore constatés.
