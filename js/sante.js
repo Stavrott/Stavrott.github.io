@@ -39,13 +39,13 @@ function _montrerCle(cle) {
     body: `<div class="prise-form">
       <ol class="sante-etapes">
         <li>Dans Samsung Health : Paramètres, Health Connect, et autorise l’écriture des pas, du sommeil et du poids.</li>
-        <li>Installe <a href="https://github.com/mcnaveen/health-connect-webhook/releases/latest" target="_blank" rel="noopener">HC Webhook</a> (le fichier .apk, gratuit), autorise les pas, le sommeil et le poids. Pour les pas, choisis un total par jour.</li>
+        <li>Installe <a href="https://github.com/mcnaveen/health-connect-webhook/releases/latest" target="_blank" rel="noopener">HC Webhook</a> (le fichier .apk, gratuit), puis, sur son accueil, « Sélectionnez les types de données » : active et autorise les pas, le sommeil et le poids. Pour les pas, choisis un total par jour.</li>
         <li>Dans HC Webhook, ajoute un webhook avec cette adresse et cet en-tête, puis lance une synchronisation.</li>
       </ol>
       ${ligne('sante-adresse', 'Adresse', _ADRESSE)}
-      ${ligne('sante-entete', 'Nom de l’en-tête', 'x-forme-cle')}
-      ${ligne('sante-cle', 'Valeur de l’en-tête (ta clé)', cle)}
-      <p class="focus-hint">La clé n’est montrée qu’une fois. Ne la donne à personne : elle permet d’ajouter des mesures à ton compte.</p>
+      ${ligne('sante-entete', 'En-tête, case « Clé »', 'x-forme-cle')}
+      ${ligne('sante-cle', 'En-tête, case « Valeur » (secret)', cle)}
+      <p class="focus-hint">Ce secret n’est montré qu’une fois. Ne le donne à personne : il permet d’ajouter des mesures à ton compte.</p>
     </div>`,
   });
   document.querySelector('#modal-body .prise-form').addEventListener('click', async e => {
