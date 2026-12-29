@@ -287,14 +287,16 @@ label:has(+ .hors-ecran:focus-visible) { outline: 2px solid var(--color-primary)
 .alim-ligne b { flex: none; font-size: var(--font-size-sm); font-weight: 800; }
 .alim-ligne small, .alim-choisi small { display: block; font-size: 13px; color: var(--text-secondary); }
 #alim-resultats .lien { min-height: 44px; text-align: left; }
-.alim-choisi { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); line-height: 1.25; }
+.alim-choisi { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); line-height: 1.25; }
 .alim-choisi span { flex: 1; font-weight: 700; }
 .alim-choisi label { flex: none; display: flex; align-items: center; gap: 6px; }
 .alim-choisi input { width: 76px; min-height: 44px; text-align: right; }
 .alim-choisi input { appearance: textfield; -moz-appearance: textfield; }
 .alim-choisi input::-webkit-inner-spin-button { display: none; }
 .alim-total { margin-top: var(--space-2); font-weight: 800; }
-.alim-choisi button { flex: none; width: 40px; height: 44px; font-size: 22px; color: var(--text-secondary); }
+.alim-choisi .choix { flex-basis: 100%; }
+.alim-choisi .choix .focus-hint { flex-basis: 100%; }
+.alim-choisi [data-retirer] { flex: none; width: 40px; height: 44px; font-size: 22px; color: var(--text-secondary); }
 @media (max-width: 350px) { .prise svg { display: none; } }
 @media (prefers-reduced-motion: reduce) { .silhouettes g { transition: none; } }
 

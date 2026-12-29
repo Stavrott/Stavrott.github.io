@@ -109,6 +109,7 @@ Repas manifestement oubliés : pas de calcul. L'objectif est proposé, jamais ch
 - Charge dessinée pour tous les exercices en kg, au-dessus des photos ; « Régler » choisit le type.
 - Scan (`js/scan.js`) : code-barres lu sur l'appareil, produit chez Open Food Facts, sinon étiquette recopiée
   et retenue sur l'appareil. Rien n'est deviné.
+- Quantités courantes (`_PORTIONS` dans `js/aliments.js`) : tasse, verre, morceau, tranche… en grammes, proposées d'office.
 - Eau (`js/eau.js`) : un total par jour, gardé sur l'appareil puis envoyé dans la table `eau`.
 - Pas encore activé : photos d'étiquette et d'assiette, cachées par `PHOTOS_ACTIVES`. Il faut `20261229_photos_lues.sql`, la fonction
   `lire-photo` et le secret `ANTHROPIC_API_KEY` (payant ; 30 photos par jour et par personne, 100 en tout).

@@ -16,14 +16,45 @@ const _VIDES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'au', 'aux', 'et',
 // juste après « cru » : on pèse l'un ou l'autre.
 const _PRECISIONS = /, (sans sel ajoute|chair (sans|et) peau|viande(?= ))|\(aliment moyen\)/g;
 const _poids = n => n.replace(_PRECISIONS, '').length / 100 + (_RARE.test(n) ? 3 : 0) - (/\b(cuit|grill|roti)/.test(n) ? 0.1 : 0);
-const _RARE = /poudre|deshydrat|martinique|guadeloupe|reunion|infantile|bebe|preemballe/;
+const _RARE = /poudre|deshydrat|martinique|guadeloupe|reunion|infantile|bebe|preemballe|moulu|^the, feuille/;
+
+// Quantités courantes, en grammes, pour qui ne pèse pas. La première est proposée
+// d'office. Des ordres de grandeur : les grammes restent modifiables. La première
+// ligne qui correspond au nom l'emporte ; null : rien à proposer.
+const _TASSES = [['Tasse', 150], ['Mug', 250], ['Petite tasse', 50]];
+const _VERRES = [['Verre', 200], ['Canette', 330], ['Petit verre', 100]];
+const _PORTIONS = [
+  [/poudre|moulu|feuille|deshydrat|concentre|seche\b|infantile|bebe/, null],
+  [/^cafe expresso/, [['Petite tasse', 50], ['Double', 100]]],
+  [/^(cafe|chicoree|the|infusion|tisane)\b.*(pret|infuse)/, _TASSES],
+  [/^sucre\b/, [['Morceau', 5], ['Cuillère à soupe', 15]]],
+  [/^(miel|confiture)\b/, [['Cuillère à café', 10], ['Cuillère à soupe', 20]]],
+  [/^huile\b/, [['Cuillère à soupe', 10], ['Cuillère à café', 5]]],
+  [/^beurre\b/, [['Noisette', 5], ['Cuillère à soupe', 15]]],
+  [/^lait (entier|ecreme|demi)/, [['Verre', 200], ['Bol', 250], ['Nuage', 20]]],
+  [/^biere\b|^panache/, [['Demi', 250], ['Canette', 330], ['Pinte', 500]]],
+  [/^vin (?!cuisine)/, [['Verre', 125]]],
+  [/^(jus|nectar|cola|limonade|boisson)\b/, _VERRES],
+  [/^oeuf, blanc/, [['Blanc', 33]]],
+  [/^oeuf, jaune/, [['Jaune', 18]]],
+  [/^oeuf (cru|dur|poche|a la coque|au plat|brouille)/, [['Œuf', 50]]],
+  [/^banane, .*crue/, [['Banane', 120]]],
+  [/^(pomme|poire|orange)\b(?! de terre).*cru/, [['Fruit', 150]]],
+  [/^croissant (?!au)|^croissant, |^pain au chocolat/, [['Pièce', 60]]],
+  [/^pain (?!perdu|pita|bagel|panini|au lait|d'epices)/, [['Tranche', 30], ['Demi-baguette', 125]]],
+  [/^yaourt\b/, [['Pot', 125]]],
+  [/^fromage blanc/, [['Pot', 100], ['Cuillère à soupe', 30]]],
+  [/^fromage (?!de tete)/, [['Portion', 30]]],
+  [/^chocolat\b.*tablette/, [['Carré', 5], ['Rangée', 20]]],
+];
+const _portions = n => _PORTIONS.find(([motif]) => motif.test(n))?.[1]?.map(([nom, g]) => ({ nom, g })) ?? [];
 
 let _table = null;
 export function chargerCiqual() {
   _table ??= fetch('/data/ciqual.json').then(r => {
     if (!r.ok) throw new Error('ciqual');
     return r.json();
-  }).then(lignes => lignes.map(([nom, cal, p, g, l]) => ({ nom, cal, p, g, l, mots: _mots(nom), poids: _poids(normalise(nom)) })))
+  }).then(lignes => lignes.map(([nom, cal, p, g, l]) => ({ nom, cal, p, g, l, mots: _mots(nom), portions: _portions(normalise(nom)), poids: _poids(normalise(nom)) })))
     .catch(e => { _table = null; throw e; });
   return _table;
 }

@@ -376,12 +376,19 @@ function _brancherRecherche(el) {
   };
 
   const kcal = c => `${_n(c.aliment.cal * c.grammes / 100)} kcal`;
+  // Combien de fois la portion est dans la quantité saisie (0 si ça ne tombe pas juste).
+  const fois = (c, p) => c.portion === p.nom && c.grammes % p.g === 0 ? c.grammes / p.g : 0;
+  const portions = c => c.aliment.portions.map((p, j) => {
+    const n = fois(c, p);
+    return `<button type="button" data-portion="${j}" aria-pressed="${n > 0}">${n > 1 ? `${n} × ` : ''}${p.nom}</button>`;
+  }).join('') + (c.portion ? '<p class="focus-hint">Appuie encore pour en compter une de plus.</p>' : '');
   const dessiner = () => {
     liste.innerHTML = choisis.map((c, i) => `
       <div class="alim-choisi" data-i="${i}">
         <span>${escapeHtml(c.aliment.nom)}<small>${kcal(c)}</small></span>
         <label><input class="form-input" type="number" inputmode="decimal" min="0" max="5000" step="any" value="${c.grammes}" aria-label="Quantité en grammes, ${escapeHtml(c.aliment.nom)}"> g</label>
         <button type="button" data-retirer aria-label="Retirer ${escapeHtml(c.aliment.nom)}">×</button>
+        ${c.aliment.portions?.length ? `<div class="choix">${portions(c)}</div>` : ''}
       </div>`).join('') + (choisis.length > 1 ? '<p class="alim-total"></p>' : '');
   };
 
@@ -392,7 +399,7 @@ function _brancherRecherche(el) {
       <p class="focus-hint">${message || (enLigne ? 'Calories pour 100 g.' : 'Calories pour 100 g. Cru ou cuit : prends ce que tu pèses.')}</p>
       ${aliments.map((a, i) => `
         <button type="button" class="alim-ligne" data-i="${i}">
-          <span>${escapeHtml(a.nom)}${a.marque ? `<small>${escapeHtml(a.marque)}</small>` : ''}</span>
+          <span>${escapeHtml(a.nom)}${a.marque ? `<small>${escapeHtml(a.marque)}</small>` : ''}${a.portions?.length ? `<small>${a.portions[0].nom} : ${_n(a.cal * a.portions[0].g / 100)} kcal</small>` : ''}</span>
           <b>${_n(a.cal)} kcal</b></button>`).join('')}
       <p class="focus-hint">${enLigne ? 'Source : Open Food Facts, fiches remplies par des volontaires.'
         : 'Source : Ciqual 2025, Anses. La recherche dans les marques envoie le mot à Open Food Facts.'}</p>`;
@@ -408,9 +415,10 @@ function _brancherRecherche(el) {
       if (moi === demande) montrer([], texte, { message: 'La liste des aliments n’a pas pu être chargée.' });
     }
   };
-  const ajouter = (aliment, grammes = 100) => {
+  const ajouter = (aliment, grammes) => {
     demande++;
-    choisis.push({ aliment, grammes });
+    const portion = grammes === undefined ? aliment.portions?.[0] : null;
+    choisis.push({ aliment, grammes: grammes ?? portion?.g ?? 100, portion: portion?.nom });
     champ.value = ''; zone.innerHTML = '';
     dessiner(); reporter();
   };
@@ -434,6 +442,7 @@ function _brancherRecherche(el) {
     const aliment = proposes[e.target.closest('[data-i]')?.dataset.i];
     if (!aliment) return;
     ajouter(aliment);
+    if (aliment.portions?.length) { liste.querySelector('.alim-choisi:last-of-type [data-portion]').focus(); return; }
     const quantite = liste.querySelector('.alim-choisi:last-of-type input');
     quantite.focus(); quantite.select();
   });
@@ -442,9 +451,19 @@ function _brancherRecherche(el) {
     const ligne = e.target.closest('[data-i]'), c = choisis[ligne.dataset.i];
     c.grammes = Math.min(5000, Math.max(0, parseFloat(e.target.value) || 0));
     ligne.querySelector('small').textContent = kcal(c);
+    if (c.portion) { c.portion = null; ligne.querySelector('.choix').innerHTML = portions(c); }
     reporter();
   });
   liste.addEventListener('click', e => {
+    const b = e.target.closest('[data-portion]');
+    if (b) {
+      const i = b.closest('[data-i]').dataset.i, c = choisis[i], p = c.aliment.portions[b.dataset.portion];
+      c.grammes = Math.min(5000, p.g * (fois(c, p) + 1));
+      c.portion = p.nom;
+      dessiner(); reporter();
+      liste.querySelector(`[data-i="${i}"] [data-portion="${b.dataset.portion}"]`).focus();
+      return;
+    }
     if (!e.target.closest('[data-retirer]')) return;
     choisis.splice(e.target.closest('[data-i]').dataset.i, 1);
     dessiner(); reporter();
