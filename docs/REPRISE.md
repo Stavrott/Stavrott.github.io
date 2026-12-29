@@ -1,6 +1,6 @@
 # Forme : charte « Le corps » et reprise
 
-Mis à jour le 29/12/2026 (dernière mise en ligne : cache `forme-v56`, voir plus bas). Mis en ligne le 28/12 : `master`, cache `forme-v55`, colonne
+Mis à jour le 29/12/2026 (dernière mise en ligne : cache `forme-v57`, voir plus bas). Mis en ligne le 28/12 : `master`, cache `forme-v55`, colonne
 `nutrition.heure` ajoutée dans la base.
 
 ## 1. L'idée
@@ -112,7 +112,8 @@ Repas manifestement oubliés : pas de calcul. L'objectif est proposé, jamais ch
 - Eau (`js/eau.js`) : un total par jour, gardé sur l'appareil puis envoyé dans la table `eau`.
 - Pas encore activé : photos d'étiquette et d'assiette, cachées par `PHOTOS_ACTIVES`. Il faut `20261229_photos_lues.sql`, la fonction
   `lire-photo` et le secret `ANTHROPIC_API_KEY` (payant ; 30 photos par jour et par personne, 100 en tout).
-- Pas encore activé : Samsung Health, caché par `SANTE_ACTIVE`, voir `docs/SAMSUNG-HEALTH.md`.
+- Samsung Health, activé dans le cache `forme-v57` (tables `sante_cles` et `sante_mesures`, fonction
+  `recevoir-sante`) ; se coupe par `SANTE_ACTIVE`, voir `docs/SAMSUNG-HEALTH.md`.
 
 **Ensuite** : badges, valeurs réelles de la salle.
 

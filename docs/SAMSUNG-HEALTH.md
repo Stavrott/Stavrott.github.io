@@ -6,7 +6,7 @@ Samsung Health → Health Connect → HC Webhook (gratuit, code ouvert) → fonc
 
 Repris : pas, sommeil, poids. Une pesée déjà notée dans Forme le même jour n'est pas remplacée.
 
-## Mise en service (une fois)
+## Mise en service (faite le 29/12/2026 ; à refaire seulement sur une autre base)
 
 1. Passer `supabase/migrations/20261229_sante.sql`.
 2. Déployer `supabase/functions/recevoir-sante` **sans contrôle de jeton** (`verify_jwt = false`) :
