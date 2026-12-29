@@ -16,21 +16,22 @@ const _VIDES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'au', 'aux', 'et',
 // juste après « cru » : on pèse l'un ou l'autre.
 const _PRECISIONS = /, (sans sel ajoute|chair (sans|et) peau|viande(?= ))|\(aliment moyen\)/g;
 const _poids = n => n.replace(_PRECISIONS, '').length / 100 + (_RARE.test(n) ? 3 : 0) - (/\b(cuit|grill|roti)/.test(n) ? 0.1 : 0);
-const _RARE = /poudre|deshydrat|martinique|guadeloupe|reunion|infantile|bebe|preemballe|moulu|^the, feuille/;
+const _RARE = /poudre|deshydrat|martinique|guadeloupe|reunion|infantile|bebe|preemballe|moulu|^the, feuille|(?<!non )allegee/;
 
 // Quantités courantes, en grammes, pour qui ne pèse pas. La première est proposée
 // d'office. Des ordres de grandeur : les grammes restent modifiables. La première
 // ligne qui correspond au nom l'emporte ; null : rien à proposer.
 const _TASSES = [['Tasse', 150], ['Mug', 250], ['Petite tasse', 50]];
+const _COUCHES = [['Couche normale', 20], ['Couche fine', 10], ['Couche épaisse', 30], ['Cuillère à café', 10]];
 const _VERRES = [['Verre', 200], ['Canette', 330], ['Petit verre', 100]];
 const _PORTIONS = [
   [/farci|poudre|moulu|feuille|deshydrat|concentre|seche\b|infantile|bebe/, null],
   [/^cafe expresso/, [['Petite tasse', 50], ['Double', 100]]],
   [/^(cafe|chicoree|the|infusion|tisane)\b.*(pret|infuse)/, _TASSES],
   [/^sucre\b/, [['Morceau', 5], ['Cuillère à soupe', 15]]],
-  [/^(miel|confiture)\b/, [['Cuillère à café', 10], ['Cuillère à soupe', 20]]],
+  [/^(miel|confiture|pate a tartiner)\b|^beurre de cacahuete/, _COUCHES],
   [/^huile\b/, [['Cuillère à soupe', 10], ['Cuillère à café', 5]]],
-  [/^beurre\b/, [['Noisette', 5], ['Cuillère à soupe', 15]]],
+  [/^beurre\b/, [['Noisette', 5], ['Couche normale', 10], ['Couche épaisse', 15]]],
   [/^lait (entier|ecreme|demi)/, [['Verre', 200], ['Bol', 250], ['Nuage', 20]]],
   [/^biere\b|^panache/, [['Demi', 250], ['Canette', 330], ['Pinte', 500]]],
   [/^vin (?!cuisine)/, [['Verre', 125]]],
@@ -59,9 +60,10 @@ const _PORTIONS = [
   [/^biscotte/, [['Biscotte', 10]]],
   [/^madeleine/, [['Madeleine', 25]]],
   [/^(compote|creme dessert)\b/, [['Pot', 100]]],
-  [/^pate a tartiner|^mayonnaise|^ketchup/, [['Cuillère à soupe', 15], ['Cuillère à café', 5]]],
+  [/^mayonnaise|^ketchup/, [['Cuillère à soupe', 15], ['Cuillère à café', 5]]],
   [/^croissant (?!au)|^croissant, |^pain (au chocolat|aux raisins|pour burger)/, [['Pièce', 60]]],
   [/^pain (?!perdu|pita|bagel|panini|au lait|d'epices)/, [['Tranche', 30], ['Demi-baguette', 125]]],
+  [/^brioche\b/, [['Tranche', 35], ['Grosse tranche', 60]]],
   [/^yaourt\b/, [['Pot', 125]]],
   [/^fromage blanc/, [['Pot', 100], ['Cuillère à soupe', 30]]],
   [/^fromage (?!de tete)/, [['Portion', 30]]],
@@ -97,6 +99,84 @@ export function chercherDans(table, texte, max = 12) {
     if (ok) trouves.push([points, a]);
   }
   return trouves.sort((x, y) => x[0] - y[0]).slice(0, max).map(([, a]) => a);
+}
+
+// « 2 tartines de brioche avec un peu de confiture » : une phrase devient une liste
+// d'aliments de la table avec leur quantité, à vérifier avant l'ajout. Les mots non
+// trouvés sont rendus dans `inconnus` : ils ne sont jamais remplacés par autre chose.
+const _NOMBRES = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6 };
+const _LIAISONS = new Set(['avec', 'et', 'plus', 'puis']);
+// Un mot seul, dans une phrase : l'aliment le plus courant plutôt que le nom le plus court.
+const _COURANTS = {
+  confiture: 'confiture marmelade gelee non allegee', banane: 'banane chair crue', beurre: 'beurre 80% doux',
+  yaourt: 'yaourt fermente nature', poulet: 'poulet filet grille', nutella: 'pate a tartiner', baguette: 'pain baguette',
+};
+const _UNITES = new Set(['tartine', 'tranche', 'tasse', 'mug', 'bol', 'verre', 'canette', 'pinte', 'pot', 'morceau', 'carre', 'rangee', 'poignee', 'cuillere', 'couche', 'nuage', 'portion', 'piece', 'demi']);
+const _TAILLES = { peu: 'petit', petit: 'petit', petite: 'petit', fin: 'petit', fine: 'petit', beaucoup: 'gros', gros: 'gros', grosse: 'gros', grand: 'gros', grande: 'gros', epaisse: 'gros' };
+const _taille = m => _TAILLES[m] ?? _TAILLES[_singulier(m)];
+const _indice = m => _taille(m) ?? _singulier(m);
+
+function _portionDite(portions, indices) {
+  let choix = null, mieux = 0;
+  for (const u of portions) {
+    const mots = _mots(u.nom).map(_indice), points = indices.filter(i => mots.includes(i)).length;
+    if (points > mieux) { choix = u; mieux = points; }
+  }
+  return choix;
+}
+
+export function lirePhrase(table, texte) {
+  const mots = normalise(texte).replace(/(\d),(\d)/g, '$1.$2').replace(/[,+&]/g, ' et ')
+    .split(/[^a-z0-9%.]+/).filter(Boolean).slice(0, 20);
+  const lus = [], inconnus = [];
+  let n = null, grammes = null, indices = [], tartines = 0;
+  for (let i = 0; i < mots.length;) {
+    const m = mots[i], quantite = m.match(/^(\d+(?:\.\d+)?)(g|gr|ml|cl)?$/);
+    if (quantite) {
+      const mesure = quantite[2] ?? (/^(g|gr|grammes?|ml|cl)$/.test(mots[i + 1] ?? '') ? mots[++i] : null);
+      if (mesure) grammes = quantite[1] * (mesure === 'cl' ? 10 : 1); else n = Number(quantite[1]);
+      i++; continue;
+    }
+    if (_NOMBRES[m]) { n = _NOMBRES[m]; i++; continue; }
+    if (_VIDES.has(m) || _LIAISONS.has(m)) { i++; continue; }
+    const unite = _UNITES.has(_singulier(m));
+    // La plus longue suite de mots qui désigne un aliment : « pain de mie » avant « pain ».
+    let fin = i, aliment = null;
+    if (!unite) for (let j = i + 1; j <= mots.length && !_LIAISONS.has(mots[j - 1]); j++) {
+      const suite = mots.slice(i, j).join(' ');
+      const trouve = chercherDans(table, _COURANTS[_singulier(suite)] ?? suite, 1)[0];
+      if (trouve) { aliment = trouve; fin = j; }
+    }
+    // « petit pois » est un aliment, « petite » devant « tasse » est une taille.
+    if (_taille(m) && fin <= i + 1) { indices.push(_taille(m)); if (m === 'peu') n = null; i++; continue; }
+    if (unite) {
+      indices.push(_singulier(m)); i++;
+      if (_singulier(m) === 'tartine') tartines = n ?? 1;
+      if (_singulier(m) === 'cuillere') {
+        while (_VIDES.has(mots[i])) i++;
+        if (mots[i] === 'cafe' || mots[i] === 'soupe') indices.push(mots[i++]);
+      }
+      continue;
+    }
+    if (!aliment) { inconnus.push(m); i++; continue; }
+    lus.push({ aliment, n, grammes, indices });
+    n = grammes = null; indices = [];
+    i = fin;
+  }
+  // « Tartine beurre confiture » : le support n'est pas dit, c'est du pain.
+  if (tartines && !lus.some(({ aliment }) => /^(pain|brioche|biscotte)/.test(normalise(aliment.nom)))) {
+    const pain = chercherDans(table, 'pain baguette', 1)[0];
+    if (pain) lus.unshift({ aliment: pain, n: tartines, grammes: null, indices: ['tranche'] });
+  }
+  return {
+    inconnus,
+    lus: lus.map(({ aliment, n, grammes, indices }) => {
+      const portions = aliment.portions ?? [], couche = tartines ? portions.find(u => u.nom === 'Couche normale') : null;
+      if (grammes) return { aliment, n: grammes };
+      const unite = _portionDite(portions, couche ? [...indices, 'couche'] : indices) ?? portions[0];
+      return { aliment, n: unite ? n ?? (couche ? tartines : 1) : 100 * (n ?? 1), unite };
+    }),
+  };
 }
 
 const _positif = v => { const n = parseFloat(v); return n >= 0 ? n : null; };
@@ -156,6 +236,6 @@ export function totalAliments(choisis) {
 
 // « Poulet, filet sans peau grillé » et « Riz blanc, cuit » → « Poulet, riz blanc »
 export function nomDuRepas(choisis) {
-  const noms = [...new Set(choisis.map(c => c.aliment.nom.split(/[,(]/)[0].trim() || c.aliment.nom))];
+  const noms = [...new Set(choisis.map(c => c.aliment.nom.split(/[,(]| ou /)[0].trim() || c.aliment.nom))];
   return noms.map((n, i) => i ? n[0].toLowerCase() + n.slice(1) : n).join(', ').slice(0, 80);
 }

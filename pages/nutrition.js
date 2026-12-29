@@ -8,7 +8,7 @@ import { corpsRempliHTML } from '../js/body-map.js';
 import { localKey, addDays } from '../js/pulse-ui.js';
 import { depenseReelle, FENETRE_JOURS } from '../js/adaptatif.js';
 import { fmtNum } from '../js/perf.js';
-import { chargerCiqual, chercherDans, chercherProduits, totalAliments, nomDuRepas } from '../js/aliments.js';
+import { chargerCiqual, chercherDans, lirePhrase, chercherProduits, totalAliments, nomDuRepas } from '../js/aliments.js';
 import { lirePas } from '../js/sante.js';
 import { lireEau, noterEau, objectifEau, saveObjectifEau, MAX_ML } from '../js/eau.js';
 import { boutonsScanHTML, brancherScan } from '../js/scan.js';
@@ -264,8 +264,8 @@ function ouvrirPrise(section, date, prise = null) {
     title: prise ? 'Corriger' : 'Ajouter ce que tu as mangé',
     body: `
       <div class="prise-form">
-        <div class="form-group"><label class="form-label" for="alim-q">Chercher un aliment</label>
-          <input class="form-input" id="alim-q" type="search" maxlength="60" autocomplete="off" enterkeyhint="search" placeholder="Poulet, riz, skyr…">
+        <div class="form-group"><label class="form-label" for="alim-q">Dis ce que tu as mangé</label>
+          <input class="form-input" id="alim-q" type="search" maxlength="120" autocomplete="off" enterkeyhint="search" placeholder="Tartine de brioche avec confiture">
           <div id="alim-resultats" aria-live="polite"></div>
           ${boutonsScanHTML()}
           <div id="alim-choisis"></div></div>
@@ -355,7 +355,7 @@ function ouvrirPrise(section, date, prise = null) {
 function _brancherRecherche(el) {
   const champ = el('alim-q'), zone = el('alim-resultats'), liste = el('alim-choisis');
   const CHAMPS = { cal: 'prise-cal', p: 'prise-prot', g: 'prise-gluc', l: 'prise-lip' };
-  let choisis = [], proposes = [], compte = totalAliments([]), nomAuto = '', demande = 0;
+  let choisis = [], proposes = [], phrase = [], compte = totalAliments([]), nomAuto = '', demande = 0;
 
   const reporter = () => {
     const total = totalAliments(choisis);
@@ -401,10 +401,11 @@ function _brancherRecherche(el) {
     }).join('') + (choisis.length > 1 ? '<p class="alim-total"></p>' : '');
   };
 
+  const boutonMarques = texte => `<button type="button" class="lien" data-marques>Chercher « ${escapeHtml(texte)} » dans les marques</button>`;
   const montrer = (aliments, texte, { enLigne = false, message = '' } = {}) => {
     proposes = aliments;
     zone.innerHTML = `
-      ${enLigne ? '' : `<button type="button" class="lien" data-marques>Chercher « ${escapeHtml(texte)} » dans les marques</button>`}
+      ${enLigne ? '' : boutonMarques(texte)}
       <p class="focus-hint">${message || (enLigne ? 'Calories pour 100 g.' : 'Calories pour la quantité indiquée, sinon pour 100 g.')}</p>
       ${aliments.map((a, i) => `
         <button type="button" class="alim-ligne" data-i="${i}">
@@ -414,23 +415,41 @@ function _brancherRecherche(el) {
         : 'Source : Ciqual 2025, Anses. La recherche dans les marques envoie le mot à Open Food Facts.'}</p>`;
   };
 
+  const montrerPhrase = ({ lus, inconnus }, texte) => {
+    phrase = lus.map(({ aliment, n, unite }) => { const c = { aliment }; regler(c, n, unite); return c; });
+    const quantite = c => c.unite ? `${_nombre(Math.round(c.n * 100) / 100)} × ${c.unite.nom.toLowerCase()}, environ ${_n(c.grammes)} g` : `${_n(c.grammes)} g`;
+    zone.innerHTML = `
+      ${phrase.map(c => `<div class="alim-ligne"><span>${escapeHtml(c.aliment.nom)}<small>${quantite(c)}</small></span>
+        <b>${_n(c.aliment.cal * c.grammes / 100)} kcal</b></div>`).join('')}
+      ${inconnus.length ? `<p class="focus-hint">Pas trouvé : ${escapeHtml(inconnus.join(', '))}. Cherche-le à part.</p>` : ''}
+      <button type="button" class="btn btn-secondary" data-phrase>${phrase.length > 1 ? `Prendre les ${phrase.length}` : 'Prendre'}</button>
+      ${boutonMarques(texte)}
+      <p class="focus-hint">Poids moyens. Tu pourras changer la quantité juste après. Source : Ciqual 2025, Anses.</p>`;
+  };
+
   const chercher = async () => {
     const moi = ++demande, texte = champ.value.trim();
     if (texte.length < 2) { zone.innerHTML = ''; return; }
     try {
-      const trouves = chercherDans(await chargerCiqual(), texte);
-      if (moi === demande) montrer(trouves, texte, { message: trouves.length ? '' : 'Rien dans les aliments courants. Essaie un mot plus simple ou les marques.' });
+      const table = await chargerCiqual(), trouves = chercherDans(table, texte);
+      if (moi !== demande) return;
+      const lue = trouves.length ? null : lirePhrase(table, texte);
+      if (lue?.lus.length) montrerPhrase(lue, texte);
+      else montrer(trouves, texte, { message: trouves.length ? '' : 'Rien dans les aliments courants. Essaie un mot plus simple ou les marques.' });
     } catch {
       if (moi === demande) montrer([], texte, { message: 'La liste des aliments n’a pas pu être chargée.' });
     }
   };
-  const ajouter = (aliment, grammes) => {
+  const prendre = nouveaux => {
     demande++;
-    const c = { aliment }, unite = grammes === undefined ? aliment.portions?.[0] : undefined;
-    regler(c, unite ? 1 : grammes ?? 100, unite);
-    choisis.push(c);
+    choisis.push(...nouveaux);
     champ.value = ''; zone.innerHTML = '';
     dessiner(); reporter();
+  };
+  const ajouter = (aliment, grammes) => {
+    const c = { aliment }, unite = grammes === undefined ? aliment.portions?.[0] : undefined;
+    regler(c, unite ? 1 : grammes ?? 100, unite);
+    prendre([c]);
   };
 
   champ.addEventListener('input', chercher);
@@ -447,6 +466,12 @@ function _brancherRecherche(el) {
       } catch {
         if (moi === demande) montrer([], texte, { message: navigator.onLine ? 'Open Food Facts ne répond pas. Réessaie dans une minute.' : 'Tu es hors ligne : seuls les aliments courants sont disponibles.' });
       }
+      return;
+    }
+    if (e.target.closest('[data-phrase]')) {
+      const premier = choisis.length;
+      prendre(phrase);
+      liste.querySelector(`[data-i="${premier}"] input`).focus({ preventScroll: true });
       return;
     }
     const aliment = proposes[e.target.closest('[data-i]')?.dataset.i];
@@ -473,8 +498,11 @@ function _brancherRecherche(el) {
         regler(c, sens < 0 && c.n <= pas ? pas / 2 : c.n === pas / 2 ? pas : c.n + sens * pas);
       } else {
         const u = c.aliment.portions[b.dataset.unite];
-        // Passer aux grammes garde la quantité ; changer de portion repart de 1.
-        if (u) regler(c, 1, u); else regler(c, c.grammes, null);
+        // Passer aux grammes garde la quantité ; changer de portion repart de 1,
+        // sauf dans la même famille : 2 couches normales deviennent 2 couches fines.
+        const mots = x => x.nom.toLowerCase().split(' ').filter(m => m.length > 1);
+        const famille = u && c.unite && mots(u).some(m => mots(c.unite).includes(m));
+        if (u) regler(c, famille ? c.n : 1, u); else regler(c, c.grammes, null);
         c.unite ??= undefined;
       }
       dessiner(); reporter();
