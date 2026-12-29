@@ -375,32 +375,41 @@ function _brancherRecherche(el) {
     if (!nom.value.trim() || nom.value === nomAuto) nom.value = nomAuto = nomDuRepas(choisis);
   };
 
-  const kcal = c => `${_n(c.aliment.cal * c.grammes / 100)} kcal`;
-  // Combien de fois la portion est dans la quantité saisie (0 si ça ne tombe pas juste).
-  const fois = (c, p) => c.portion === p.nom && c.grammes % p.g === 0 ? c.grammes / p.g : 0;
-  const portions = c => c.aliment.portions.map((p, j) => {
-    const n = fois(c, p);
-    return `<button type="button" data-portion="${j}" aria-pressed="${n > 0}">${n > 1 ? `${n} × ` : ''}${p.nom}</button>`;
-  }).join('') + (c.portion ? '<p class="focus-hint">Appuie encore pour en compter une de plus.</p>' : '');
+  // Une quantité se compte en `unite` (tasse, œuf…) quand l'aliment en a une,
+  // sinon en grammes. `grammes` suit toujours : c'est lui qui fait les calories.
+  const regler = (c, n, unite = c.unite) => {
+    c.unite = unite;
+    c.grammes = Math.min(5000, Math.max(0, n * (unite?.g ?? 1)));
+    c.n = c.grammes / (unite?.g ?? 1);
+  };
+  const kcal = c => `${_n(c.aliment.cal * c.grammes / 100)} kcal${c.unite ? `, environ ${_n(c.grammes)} g` : ''}`;
+  const champN = c => `<input class="form-input" type="number" inputmode="decimal" min="0" step="any" value="${Math.round(c.n * 100) / 100}" aria-label="Quantité, ${c.unite?.nom ?? 'grammes'}, ${escapeHtml(c.aliment.nom)}">`;
   const dessiner = () => {
-    liste.innerHTML = choisis.map((c, i) => `
+    liste.innerHTML = choisis.map((c, i) => {
+      const unites = c.aliment.portions ?? [];
+      return `
       <div class="alim-choisi" data-i="${i}">
         <span>${escapeHtml(c.aliment.nom)}<small>${kcal(c)}</small></span>
-        <label><input class="form-input" type="number" inputmode="decimal" min="0" max="5000" step="any" value="${c.grammes}" aria-label="Quantité en grammes, ${escapeHtml(c.aliment.nom)}"> g</label>
+        ${unites.length ? '' : `<label>${champN(c)} g</label>`}
         <button type="button" data-retirer aria-label="Retirer ${escapeHtml(c.aliment.nom)}">×</button>
-        ${c.aliment.portions?.length ? `<div class="choix">${portions(c)}</div>` : ''}
-      </div>`).join('') + (choisis.length > 1 ? '<p class="alim-total"></p>' : '');
+        ${unites.length ? `<div class="alim-compte">
+          <div class="alim-pas"><button type="button" data-pas="-1" aria-label="Moins">−</button>${champN(c)}<button type="button" data-pas="1" aria-label="Plus">+</button></div>
+          <div class="choix">${[...unites, null].map((u, j) =>
+            `<button type="button" data-unite="${j}" aria-pressed="${c.unite === (u ?? undefined)}">${u?.nom ?? 'Grammes'}</button>`).join('')}</div>
+        </div>` : ''}
+      </div>`;
+    }).join('') + (choisis.length > 1 ? '<p class="alim-total"></p>' : '');
   };
 
   const montrer = (aliments, texte, { enLigne = false, message = '' } = {}) => {
     proposes = aliments;
     zone.innerHTML = `
       ${enLigne ? '' : `<button type="button" class="lien" data-marques>Chercher « ${escapeHtml(texte)} » dans les marques</button>`}
-      <p class="focus-hint">${message || (enLigne ? 'Calories pour 100 g.' : 'Calories pour 100 g. Cru ou cuit : prends ce que tu pèses.')}</p>
+      <p class="focus-hint">${message || (enLigne ? 'Calories pour 100 g.' : 'Calories pour la quantité indiquée, sinon pour 100 g.')}</p>
       ${aliments.map((a, i) => `
         <button type="button" class="alim-ligne" data-i="${i}">
-          <span>${escapeHtml(a.nom)}${a.marque ? `<small>${escapeHtml(a.marque)}</small>` : ''}${a.portions?.length ? `<small>${a.portions[0].nom} : ${_n(a.cal * a.portions[0].g / 100)} kcal</small>` : ''}</span>
-          <b>${_n(a.cal)} kcal</b></button>`).join('')}
+          <span>${escapeHtml(a.nom)}${a.marque ? `<small>${escapeHtml(a.marque)}</small>` : ''}${a.portions?.length ? `<small>${a.portions[0].nom}, ${a.portions[0].g} g</small>` : ''}</span>
+          <b>${_n(a.cal * (a.portions?.[0]?.g ?? 100) / 100)} kcal</b></button>`).join('')}
       <p class="focus-hint">${enLigne ? 'Source : Open Food Facts, fiches remplies par des volontaires.'
         : 'Source : Ciqual 2025, Anses. La recherche dans les marques envoie le mot à Open Food Facts.'}</p>`;
   };
@@ -417,8 +426,9 @@ function _brancherRecherche(el) {
   };
   const ajouter = (aliment, grammes) => {
     demande++;
-    const portion = grammes === undefined ? aliment.portions?.[0] : null;
-    choisis.push({ aliment, grammes: grammes ?? portion?.g ?? 100, portion: portion?.nom });
+    const c = { aliment }, unite = grammes === undefined ? aliment.portions?.[0] : undefined;
+    regler(c, unite ? 1 : grammes ?? 100, unite);
+    choisis.push(c);
     champ.value = ''; zone.innerHTML = '';
     dessiner(); reporter();
   };
@@ -442,26 +452,33 @@ function _brancherRecherche(el) {
     const aliment = proposes[e.target.closest('[data-i]')?.dataset.i];
     if (!aliment) return;
     ajouter(aliment);
-    if (aliment.portions?.length) { liste.querySelector('.alim-choisi:last-of-type [data-portion]').focus(); return; }
+    if (aliment.portions?.length) { liste.querySelector('.alim-choisi:last-of-type [data-pas="1"]').focus(); return; }
     const quantite = liste.querySelector('.alim-choisi:last-of-type input');
     quantite.focus(); quantite.select();
   });
 
   liste.addEventListener('input', e => {
     const ligne = e.target.closest('[data-i]'), c = choisis[ligne.dataset.i];
-    c.grammes = Math.min(5000, Math.max(0, parseFloat(e.target.value) || 0));
+    regler(c, parseFloat(e.target.value) || 0);
     ligne.querySelector('small').textContent = kcal(c);
-    if (c.portion) { c.portion = null; ligne.querySelector('.choix').innerHTML = portions(c); }
     reporter();
   });
   liste.addEventListener('click', e => {
-    const b = e.target.closest('[data-portion]');
+    const b = e.target.closest('[data-pas], [data-unite]');
     if (b) {
-      const i = b.closest('[data-i]').dataset.i, c = choisis[i], p = c.aliment.portions[b.dataset.portion];
-      c.grammes = Math.min(5000, p.g * (fois(c, p) + 1));
-      c.portion = p.nom;
+      const i = b.closest('[data-i]').dataset.i, c = choisis[i];
+      if (b.dataset.pas) {
+        // Une moitié reste possible : demi-tasse, demi-avocat.
+        const sens = Number(b.dataset.pas), pas = c.unite ? 1 : 10;
+        regler(c, sens < 0 && c.n <= pas ? pas / 2 : c.n === pas / 2 ? pas : c.n + sens * pas);
+      } else {
+        const u = c.aliment.portions[b.dataset.unite];
+        // Passer aux grammes garde la quantité ; changer de portion repart de 1.
+        if (u) regler(c, 1, u); else regler(c, c.grammes, null);
+        c.unite ??= undefined;
+      }
       dessiner(); reporter();
-      liste.querySelector(`[data-i="${i}"] [data-portion="${b.dataset.portion}"]`).focus();
+      liste.querySelector(`[data-i="${i}"] ${b.dataset.pas ? `[data-pas="${b.dataset.pas}"]` : `[data-unite="${b.dataset.unite}"]`}`).focus();
       return;
     }
     if (!e.target.closest('[data-retirer]')) return;

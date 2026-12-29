@@ -294,8 +294,11 @@ label:has(+ .hors-ecran:focus-visible) { outline: 2px solid var(--color-primary)
 .alim-choisi input { appearance: textfield; -moz-appearance: textfield; }
 .alim-choisi input::-webkit-inner-spin-button { display: none; }
 .alim-total { margin-top: var(--space-2); font-weight: 800; }
-.alim-choisi .choix { flex-basis: 100%; }
-.alim-choisi .choix .focus-hint { flex-basis: 100%; }
+.alim-compte { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.alim-pas { display: flex; gap: 4px; }
+.alim-pas button { width: 44px; height: 44px; border-radius: var(--radius-md); background: var(--surface); font-size: 22px; color: var(--text-primary); }
+.alim-choisi .alim-pas input { width: 60px; text-align: center; padding-inline: 4px; }
+.alim-compte .choix button { min-height: 44px; }
 .alim-choisi [data-retirer] { flex: none; width: 40px; height: 44px; font-size: 22px; color: var(--text-secondary); }
 @media (max-width: 350px) { .prise svg { display: none; } }
 @media (prefers-reduced-motion: reduce) { .silhouettes g { transition: none; } }
