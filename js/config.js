@@ -12,6 +12,10 @@ export const VAPID_PUBLIC_KEY = 'BLn9PuAMOa3gZIPAZxuAI400KGEJ_pdVuAhD29rMI6kTgSk
 // lire-photo déployée et sa clé enregistrée ; sinon les boutons restent cachés.
 export const PHOTOS_ACTIVES = false;
 
+// Samsung Health dans le profil. À passer à true une fois la migration sante jouée
+// et la fonction recevoir-sante déployée (docs/SAMSUNG-HEALTH.md).
+export const SANTE_ACTIVE = false;
+
 // Nom du cache Service Worker (incrémentez lors de mises à jour)
 export const SW_CACHE_VERSION = 'v1';
 

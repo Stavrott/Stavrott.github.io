@@ -1,3 +1,4 @@
+import { afficherSante } from '../js/sante.js';
 import { currentUser, getUserPrenom } from '../js/auth.js';
 import { supabase }  from '../js/supabase.js';
 import { navigate }  from '../js/router.js';
@@ -230,6 +231,8 @@ function _render(section, profil, histPoids) {
       </dl>
     </div>
 
+    <div class="page-section" id="profil-sante"></div>
+
     <div class="page-section">
       <button class="list-item clickable" id="btn-coaching" style="width:100%;text-align:left">
         <span class="item-body">
@@ -240,6 +243,7 @@ function _render(section, profil, histPoids) {
       </button>
     </div>`;
 
+  afficherSante(section.querySelector('#profil-sante')).catch(() => {});
   section.querySelector('#btn-log-poids')?.addEventListener('click',    () => _openPoidsModal(false, section));
   section.querySelector('#btn-update-poids')?.addEventListener('click', () => _openPoidsModal(true,  section));
   section.querySelector('#btn-edit-identite')?.addEventListener('click',  () => _openIdentiteModal(profil,  section));

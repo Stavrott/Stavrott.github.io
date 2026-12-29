@@ -249,6 +249,9 @@
 .macros-lignes i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; }
 .macros-lignes p { height: 7px; margin-top: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 .macros-lignes p s { display: block; height: 100%; }
+#profil-sante:empty { display: none; }
+#profil-sante .choix { margin-top: var(--space-3); }
+.sante-etapes { display: grid; gap: var(--space-2); padding-left: 20px; list-style: decimal; line-height: 1.45; }
 .eau { border-top: 1px solid var(--border); padding: var(--space-4) 0; display: grid; gap: var(--space-3); }
 .eau-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .eau-tete h3 { font-size: var(--font-size-md); font-weight: 800; }

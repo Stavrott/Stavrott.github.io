@@ -28,6 +28,7 @@ const STATIC_ASSETS = [
   '/js/aliments.js',
   '/js/scan.js',
   '/js/eau.js',
+  '/js/sante.js',
   '/js/adaptatif.js',
   '/data/ciqual.json',
   '/js/exercisedb.js',
