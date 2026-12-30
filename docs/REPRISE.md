@@ -1,6 +1,6 @@
 # Forme : charte « Le corps » et reprise
 
-Mis à jour le 29/12/2026 (dernière mise en ligne : cache `forme-v60`, voir plus bas). Mis en ligne le 28/12 : `master`, cache `forme-v55`, colonne
+Mis à jour le 30/12/2026 (dernière mise en ligne : cache `forme-v61`, voir plus bas). Mis en ligne le 28/12 : `master`, cache `forme-v55`, colonne
 `nutrition.heure` ajoutée dans la base.
 
 ## 1. L'idée
@@ -110,7 +110,7 @@ Repas manifestement oubliés : pas de calcul. L'objectif est proposé, jamais ch
 - Scan (`js/scan.js`) : code-barres lu sur l'appareil, produit chez Open Food Facts, sinon étiquette recopiée
   et retenue sur l'appareil. Rien n'est deviné.
 - Quantités courantes (`_PORTIONS` dans `js/aliments.js`) : tasse, verre, morceau, tranche… en grammes, proposées d'office.
-- Phrase entière (`lirePhrase` dans `js/aliments.js`, pas encore en ligne) : « 2 tartines de brioche avec un peu de confiture »
+- Phrase entière (`lirePhrase` dans `js/aliments.js`, cache `forme-v61` ; pour revenir en arrière : `c573024`) : « 2 tartines de brioche avec un peu de confiture »
   donne chaque aliment avec sa portion moyenne, à vérifier avant l'ajout. Un mot inconnu est signalé, jamais remplacé.
 - Eau (`js/eau.js`) : un total par jour, gardé sur l'appareil puis envoyé dans la table `eau`.
 - Pas encore activé : photos d'étiquette et d'assiette, cachées par `PHOTOS_ACTIVES`. Il faut `20261229_photos_lues.sql`, la fonction
